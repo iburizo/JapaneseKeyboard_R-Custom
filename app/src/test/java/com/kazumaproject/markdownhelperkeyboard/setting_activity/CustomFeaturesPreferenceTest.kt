@@ -43,7 +43,6 @@ class CustomFeaturesPreferenceTest {
         val keys = preferenceKeys(R.xml.pref_custom_features)
         assertTrue(keys.contains("cursor_key_swipe_move_enable_preference"))
         assertTrue(keys.contains("delete_key_swipe_selection_enable_preference"))
-        assertTrue(keys.contains("sumire_u_extension_mode_preference"))
         assertTrue(keys.contains("circular_slot_action_setting_preference"))
         assertTrue(keys.contains("sumire_special_key_editor_preference"))
         assertTrue(keys.contains("gesture_two_finger_swipe_left_preference"))
@@ -57,7 +56,6 @@ class CustomFeaturesPreferenceTest {
     @Test
     fun testSumireXmlDoesNotContainMigratedCustomKeys() {
         val sumireKeys = preferenceKeys(R.xml.pref_sumire)
-        assertFalse(sumireKeys.contains("sumire_u_extension_mode_preference"))
         assertFalse(sumireKeys.contains("circular_slot_action_setting_preference"))
         assertFalse(sumireKeys.contains("sumire_special_key_editor_preference"))
     }
@@ -73,8 +71,8 @@ class CustomFeaturesPreferenceTest {
     @Test
     fun testCustomFeaturesSearchIndexRegistered() {
         val destinations = SettingSearchIndex.searchable(context)
-        val customPref = destinations.find { it.key == "sumire_u_extension_mode_preference" }
-        assertTrue("sumire_u_extension_mode_preference must be in searchable destinations", customPref != null)
+        val customPref = destinations.find { it.key == "cursor_key_swipe_move_enable_preference" }
+        assertTrue("cursor_key_swipe_move_enable_preference must be in searchable destinations", customPref != null)
     }
 
     @Test

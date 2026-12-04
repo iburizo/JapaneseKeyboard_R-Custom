@@ -23,12 +23,10 @@
     <string name="category_custom_gestures_title">ジェスチャー・カーソル操作</string>
     <string name="category_custom_flick_title">すみれ・フリック拡張</string>
     <string name="category_custom_special_keys_title">キー・ボタン拡張</string>
-    <string name="sumire_u_extension_mode_title">【CUSTOM】すみれ『う』自動入力 (長音補完)</string>
     <string name="cursor_key_swipe_move_title">【CUSTOM】カーソルスワイプ移動</string>
     <string name="cursor_key_swipe_move_summary">矢印キーや「な」キー長押し（100ms）から指を滑らせた距離に応じて、リアルタイムにカーソルを移動させます。</string>
     <string name="delete_key_swipe_selection_title">【CUSTOM】削除キースワイプ</string>
     <string name="delete_key_swipe_selection_summary">未入力時に削除キーを左や下へ滑らせてテキストを範囲選択し、指を離した瞬間に一括削除します。</string>
-    <string name="sumire_u_extension_mode_dialog_title">『う』自動入力の方向または無効化</string>
     <string name="utility_region_us">米国</string>
     <string name="utility_region_uk">英国</string>
     <string name="utility_precision_auto">自動</string>

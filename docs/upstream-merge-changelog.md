@@ -35,6 +35,8 @@
 | `pref_sumire.xml` | 「Circular Flick SLOT4〜6」「特殊キーエディタ」はフォーク方針どおりカスタム機能ページに残し、すみれ設定へは戻さない |
 | 文字列・設定キー | 両側の追加分を統合。3段フリック関連の文字列を削除 |
 
-### 既知の注意点
+### 追加対応
 
-- 「『う』自動入力 (長音補完)」設定 (`sumire_u_extension_mode_preference`) は階層フリック専用だったため、現状は効果がない。
+- 「『う』自動入力 (長音補完)」設定 (`sumire_u_extension_mode_preference`) は階層フリック専用で無効果になったため削除した
+  (設定画面項目、文字列・配列、`AppPreference`、`AppModule` のプロバイダ、`KeyboardDefaultLayouts.uExtensionMode` 引数)。
+  保存済みの値は SharedPreferences に残るが参照されない。

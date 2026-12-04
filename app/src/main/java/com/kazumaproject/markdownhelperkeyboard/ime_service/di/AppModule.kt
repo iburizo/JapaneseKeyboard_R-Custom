@@ -278,9 +278,6 @@ object AppModule {
     fun providesPreference(@ApplicationContext context: Context): AppPreference {
         return AppPreference.also { preference ->
             preference.startInitialization(context)
-            com.kazumaproject.custom_keyboard.layout.KeyboardDefaultLayouts.uExtensionModeProvider = {
-                preference.sumire_u_extension_mode_preference
-            }
             com.kazumaproject.custom_keyboard.layout.KeyboardDefaultLayouts.cursorKeySwipeMoveEnableProvider = {
                 preference.cursor_key_swipe_move_enable_preference
             }

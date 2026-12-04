@@ -117,7 +117,6 @@ object AppPreference {
     const val UTILITY_CALCULATION_PRECISION_KEY = "utility_calculation_precision"
     const val UTILITY_REGIONAL_PROFILE_KEY = "utility_regional_profile"
     const val UTILITY_UNIT_TARGETS_JSON_KEY = "utility_unit_targets_json"
-    const val SUMIRE_U_EXTENSION_MODE_KEY = "sumire_u_extension_mode_preference"
     const val CURSOR_KEY_SWIPE_MOVE_ENABLE_KEY = "cursor_key_swipe_move_enable_preference"
     const val DELETE_KEY_SWIPE_SELECTION_ENABLE_KEY = "delete_key_swipe_selection_enable_preference"
     const val GESTURE_TWO_FINGER_SWIPE_LEFT_KEY = "gesture_two_finger_swipe_left_preference"
@@ -516,8 +515,6 @@ object AppPreference {
         Pair("sumire_restore_input_mode_only_within_time_preference", false)
     private val SUMIRE_RESTORE_INPUT_MODE_TIMEOUT_MINUTES_PREFERENCE =
         Pair("sumire_restore_input_mode_timeout_minutes_preference", 5)
-    private val SUMIRE_U_EXTENSION_MODE_PREFERENCE =
-        Pair(SUMIRE_U_EXTENSION_MODE_KEY, "up_right")
     private val CURSOR_KEY_SWIPE_MOVE_ENABLE_PREFERENCE =
         Pair(CURSOR_KEY_SWIPE_MOVE_ENABLE_KEY, true)
     private val DELETE_KEY_SWIPE_SELECTION_ENABLE_PREFERENCE =
@@ -2061,15 +2058,6 @@ object AppPreference {
         )
         set(value) = preferences.edit {
             it.putBoolean(DELETE_KEY_SWIPE_SELECTION_ENABLE_PREFERENCE.first, value)
-        }
-
-    var sumire_u_extension_mode_preference: String
-        get() = preferences.getString(
-            SUMIRE_U_EXTENSION_MODE_PREFERENCE.first,
-            SUMIRE_U_EXTENSION_MODE_PREFERENCE.second
-        ) ?: "up_right"
-        set(value) = preferences.edit {
-            it.putString(SUMIRE_U_EXTENSION_MODE_PREFERENCE.first, value)
         }
 
     var gesture_two_finger_swipe_left_preference: String

@@ -166,7 +166,6 @@ object KeyboardDefaultLayouts {
      * @param highlightSelectedMode Retain the built-in mode selection highlight.
      * @return The final, state-applied KeyboardLayout.
      */
-    var uExtensionModeProvider: (() -> String)? = null
     var cursorKeySwipeMoveEnableProvider: (() -> Boolean)? = null
     var deleteKeySwipeSelectionEnableProvider: (() -> Boolean)? = null
     var onSelectionDeleteSwipeStartHandler: (() -> Unit)? = null
@@ -193,7 +192,6 @@ object KeyboardDefaultLayouts {
         inputLayoutType: String,
         inputStyle: String,
         deleteKeyFlickSettings: DeleteKeyFlickSettings = DeleteKeyFlickSettings(),
-        uExtensionMode: String = uExtensionModeProvider?.invoke() ?: "up_right",
         tfbiFlickRotation: TfbiFlickRotation = TfbiFlickRotation.DEFAULT,
         highlightSelectedMode: Boolean = true
     ): KeyboardLayout {
@@ -213,7 +211,7 @@ object KeyboardDefaultLayouts {
                 when (mode) {
                     KeyboardInputMode.HIRAGANA -> {
                         createHiraganaToggleLayout(
-                            inputStyle, deleteKeyFlickSettings = deleteKeyFlickSettings, uExtensionMode = uExtensionMode
+                            inputStyle, deleteKeyFlickSettings = deleteKeyFlickSettings
                         )
                     }
 
@@ -237,7 +235,7 @@ object KeyboardDefaultLayouts {
                 when (mode) {
                     KeyboardInputMode.HIRAGANA -> {
                         createHiraganaFlickLayout(
-                            inputStyle, deleteKeyFlickSettings = deleteKeyFlickSettings, uExtensionMode = uExtensionMode
+                            inputStyle, deleteKeyFlickSettings = deleteKeyFlickSettings
                         )
                     }
 
@@ -261,7 +259,7 @@ object KeyboardDefaultLayouts {
                 when (mode) {
                     KeyboardInputMode.HIRAGANA -> {
                         createHiraganaEffectiveLayout(
-                            inputStyle, deleteKeyFlickSettings = deleteKeyFlickSettings, uExtensionMode = uExtensionMode
+                            inputStyle, deleteKeyFlickSettings = deleteKeyFlickSettings
                         )
                     }
 
@@ -285,7 +283,7 @@ object KeyboardDefaultLayouts {
                 when (mode) {
                     KeyboardInputMode.HIRAGANA -> {
                         createHiraganaToggleLayout(
-                            inputStyle, deleteKeyFlickSettings = deleteKeyFlickSettings, uExtensionMode = uExtensionMode
+                            inputStyle, deleteKeyFlickSettings = deleteKeyFlickSettings
                         )
                     }
 
@@ -623,8 +621,7 @@ object KeyboardDefaultLayouts {
 
     private fun createHiraganaLayoutToggle(
         deleteKeyFlickSettings: DeleteKeyFlickSettings,
-        keys: List<KeyData>,
-        uExtensionMode: String = "up_right"
+        keys: List<KeyData>
     ): KeyboardLayout {
 
         val pasteActionMap = mapOf(
@@ -914,8 +911,7 @@ object KeyboardDefaultLayouts {
 
     private fun createHiraganaLayoutFlick(
         deleteKeyFlickSettings: DeleteKeyFlickSettings,
-        keys: List<KeyData>,
-        uExtensionMode: String = "up_right"
+        keys: List<KeyData>
     ): KeyboardLayout {
 
         val cursorMoveActionMap = mapOf(
@@ -4043,8 +4039,7 @@ object KeyboardDefaultLayouts {
     }
 
     fun createFlickKanaTemplateLayout(
-        isDefaultKey: Boolean,
-        uExtensionMode: String = "up_right"
+        isDefaultKey: Boolean
     ): KeyboardLayout {
         val keys = listOf(
             KeyData(
@@ -5058,8 +5053,7 @@ object KeyboardDefaultLayouts {
 
     private fun createHiraganaToggleLayout(
         inputStyle: String,
-        deleteKeyFlickSettings: DeleteKeyFlickSettings,
-        uExtensionMode: String = "up_right"
+        deleteKeyFlickSettings: DeleteKeyFlickSettings
     ): KeyboardLayout {
         val keys = listOf(
             KeyData(
@@ -5621,7 +5615,7 @@ object KeyboardDefaultLayouts {
 
             "sumire" -> {
                 return createHiraganaLayoutToggle(
-                    deleteKeyFlickSettings = deleteKeyFlickSettings, keys = keys, uExtensionMode = uExtensionMode
+                    deleteKeyFlickSettings = deleteKeyFlickSettings, keys = keys
                 )
             }
 
@@ -6602,8 +6596,7 @@ object KeyboardDefaultLayouts {
 
     private fun createHiraganaFlickLayout(
         inputStyle: String,
-        deleteKeyFlickSettings: DeleteKeyFlickSettings,
-        uExtensionMode: String = "up_right"
+        deleteKeyFlickSettings: DeleteKeyFlickSettings
     ): KeyboardLayout {
         val keys = listOf(
             KeyData(
@@ -7169,7 +7162,7 @@ object KeyboardDefaultLayouts {
 
             "sumire" -> {
                 return createHiraganaLayoutFlick(
-                    deleteKeyFlickSettings = deleteKeyFlickSettings, keys = keys, uExtensionMode = uExtensionMode
+                    deleteKeyFlickSettings = deleteKeyFlickSettings, keys = keys
                 )
             }
 
@@ -8497,8 +8490,7 @@ object KeyboardDefaultLayouts {
 
     private fun createHiraganaEffectiveLayout(
         inputStyle: String,
-        deleteKeyFlickSettings: DeleteKeyFlickSettings,
-        uExtensionMode: String = "up_right"
+        deleteKeyFlickSettings: DeleteKeyFlickSettings
     ): KeyboardLayout {
         val keys = listOf(
             KeyData(

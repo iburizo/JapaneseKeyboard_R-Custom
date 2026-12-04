@@ -25,12 +25,10 @@
     <string name="category_custom_gestures_title">Gesture &amp; Cursor</string>
     <string name="category_custom_flick_title">Sumire &amp; Flick Extensions</string>
     <string name="category_custom_special_keys_title">Key &amp; Button Extensions</string>
-    <string name="sumire_u_extension_mode_title">[CUSTOM] Sumire \'u\' Auto Completion</string>
     <string name="cursor_key_swipe_move_title">[CUSTOM] Cursor Swipe Move</string>
     <string name="cursor_key_swipe_move_summary">Move the cursor in real-time based on the distance swiped from arrow keys or long-pressing the \'Na\' key (100ms).</string>
     <string name="delete_key_swipe_selection_title">[CUSTOM] Delete Key Swipe</string>
     <string name="delete_key_swipe_selection_summary">Swipe the delete key when not composing to select text, and release to delete it all at once.</string>
-    <string name="sumire_u_extension_mode_dialog_title">Direction for \'u\' Auto Completion</string>
     <string name="utility_region_us">United States</string>
     <string name="utility_region_uk">United Kingdom</string>
     <string name="utility_precision_auto">Automatic</string>
