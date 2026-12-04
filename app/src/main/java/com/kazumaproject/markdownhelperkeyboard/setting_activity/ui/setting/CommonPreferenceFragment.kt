@@ -216,7 +216,7 @@ open class CommonPreferenceFragment : AsyncPreferenceFragment() {
         }
     }
 
-    private fun writeTextToUri(uri: Uri, text: String) {
+    protected fun writeTextToUri(uri: Uri, text: String) {
         val cr = requireContext().contentResolver
         cr.openOutputStream(uri).use { out ->
             if (out == null) error("Cannot open output stream")
@@ -227,7 +227,7 @@ open class CommonPreferenceFragment : AsyncPreferenceFragment() {
         }
     }
 
-    private fun toast(msg: String) {
+    protected fun toast(msg: String) {
         Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
     }
 
@@ -1039,6 +1039,7 @@ open class CommonPreferenceFragment : AsyncPreferenceFragment() {
         val routeTargets = mapOf(
             "candidate_indicator_style_settings" to R.id.candidateIndicatorPreferenceFragment,
             "date_candidate_settings_preference" to R.id.dateCandidateSettingsFragment,
+            "setting_route_voice_input" to R.id.voiceInputPreferenceFragment,
             "setting_route_keyboard_display" to R.id.keyboardDisplayPreferenceFragment,
             "setting_route_input_method" to R.id.inputMethodPreferenceFragment,
             "setting_route_candidate_conversion" to R.id.candidateConversionPreferenceFragment,

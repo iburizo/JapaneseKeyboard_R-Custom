@@ -33,7 +33,6 @@ data class ImeKeyboardAppearance(
     val customThemeCandidateEmptyPopupTextColor: Int,
     val customThemeShortcutIconColor: Int,
     val liquidGlassThemePreference: Boolean,
-    val liquidGlassBlurRadiousPreference: Int,
     val liquidGlassKeyBlurRadiousPreference: Int,
     val keyboardTouchEffectTypePreference: String,
     val keyboardTouchEffectQualityPreference: String,
@@ -103,7 +102,6 @@ data class ImePreferencesSnapshot(
     val flickThresholdShapePreferenceValue: String,
     val tfbiDiagonalRecognitionModePreferenceValue: String,
     val tfbiFlickRotationPreferenceValue: String,
-    val sumireFlickInputModePreferenceValue: String,
     val sumireModeKeyHighlight: Boolean,
     val longPressTimeoutPreferenceValue: Int,
     val qwertyShowIMEButtonPreference: Boolean,
@@ -263,7 +261,6 @@ data class ImePreferencesSnapshot(
     val learnDictionaryPredictionCandidateLimit: Int,
     val circularFlickWindowScale: Float,
     val circularFlickDirectionCount: Int,
-    val hierarchicalFlickModeSwitchAngleMargin: Int,
     val customKeyBorderWidth: Int,
     val qwertySwitchNumberKeyWithoutNumberPreference: Boolean,
     val customRomajiZenkakuConversionEnablePreference: Boolean,
@@ -290,7 +287,6 @@ data class ImePreferencesSnapshot(
     val customThemeCandidateEmptyPopupTextColor get() = appearance.customThemeCandidateEmptyPopupTextColor
     val customThemeShortcutIconColor get() = appearance.customThemeShortcutIconColor
     val liquidGlassThemePreference get() = appearance.liquidGlassThemePreference
-    val liquidGlassBlurRadiousPreference get() = appearance.liquidGlassBlurRadiousPreference
     val liquidGlassKeyBlurRadiousPreference get() = appearance.liquidGlassKeyBlurRadiousPreference
     val keyboardTouchEffectTypePreference get() = appearance.keyboardTouchEffectTypePreference
     val keyboardTouchEffectQualityPreference get() = appearance.keyboardTouchEffectQualityPreference
@@ -453,8 +449,6 @@ data class ImePreferencesSnapshot(
                     appPreference.tfbi_diagonal_recognition_mode_preference.preferenceValue,
                 tfbiFlickRotationPreferenceValue =
                     appPreference.sumire_flick_rotation_preference.preferenceValue,
-                sumireFlickInputModePreferenceValue =
-                    appPreference.sumire_flick_input_mode_preference.preferenceValue,
                 sumireModeKeyHighlight = appPreference.sumire_mode_key_highlight_preference,
                 longPressTimeoutPreferenceValue =
                     appPreference.long_press_timeout_preference ?: 300,
@@ -714,7 +708,6 @@ data class ImePreferencesSnapshot(
                         appPreference.custom_theme_special_key_text_color
                     ),
                     liquidGlassThemePreference = appPreference.liquid_glass_preference,
-                    liquidGlassBlurRadiousPreference = appPreference.liquid_glass_blur_radius,
                     liquidGlassKeyBlurRadiousPreference = appPreference.liquid_glass_key_alpha,
                     keyboardTouchEffectTypePreference =
                         appPreference.keyboard_touch_effect_type_preference,
@@ -781,8 +774,6 @@ data class ImePreferencesSnapshot(
                     appPreference.learn_dictionary_prediction_candidate_limit_preference,
                 circularFlickWindowScale = appPreference.circular_flickWindow_scale,
                 circularFlickDirectionCount = appPreference.circularFlickDirectionCount,
-                hierarchicalFlickModeSwitchAngleMargin =
-                    appPreference.hierarchical_flick_mode_switch_angle_margin_preference,
                 customKeyBorderWidth = appPreference.custom_theme_border_width,
                 qwertySwitchNumberKeyWithoutNumberPreference =
                     appPreference.qwerty_switch_number_key_without_number_preference,

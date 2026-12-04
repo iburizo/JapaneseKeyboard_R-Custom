@@ -291,4 +291,5 @@
 
     <string name="key_action_show_clipboard_history">Clipboard History</string>
     <string name="sumire_special_key_dialog_title_long_press">Long Press</string>
+    <string name="custom_key_unsupported">This key type is unsupported.</string>
 </resources>

@@ -13,13 +13,6 @@ class CustomFeaturesPreferenceFragment : AsyncPreferenceFragment() {
     override val preferencesXmlRes: Int = R.xml.pref_custom_features
 
     override fun onPreferencesReady(savedInstanceState: Bundle?, rootKey: String?) {
-        findPreference<Preference>("hierarchical_flick_angle_margin_preference")?.apply {
-            setOnPreferenceClickListener {
-                navigateSafely(R.id.hierarchicalFlickAngleMarginFragment)
-                true
-            }
-        }
-
         findPreference<Preference>("circular_slot_action_setting_preference")?.apply {
             setOnPreferenceClickListener {
                 navigateSafely(R.id.circularSlotActionSettingFragment)

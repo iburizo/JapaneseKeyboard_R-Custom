@@ -46,6 +46,7 @@ import androidx.core.widget.ImageViewCompat
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.textview.MaterialTextView
 import com.kazumaproject.core.domain.skin.KeyboardSkinId
+import com.kazumaproject.core.ui.KeyFaceDrawable
 import com.kazumaproject.core.ui.geometry.KeyboardGeometry
 import com.kazumaproject.core.ui.geometry.KeyboardGeometryGroup
 import com.kazumaproject.core.ui.geometry.KeyboardGeometryItem
@@ -184,7 +185,9 @@ class QWERTYKeyboardView @JvmOverloads constructor(
         mirror.contentDescription = source.contentDescription ?: source.text
         if (mirroredSpaceBackground !== source.background) {
             mirroredSpaceBackground = source.background
-            mirror.background = source.background?.constantState?.newDrawable(resources)?.mutate()
+            mirror.background = source.background?.let { background ->
+                background.constantState?.newDrawable(resources)?.mutate()?.apply { alpha = background.alpha }
+            }
         }
     }
 
@@ -657,6 +660,12 @@ class QWERTYKeyboardView @JvmOverloads constructor(
         if (this.keyboardSkinId != skinId) { clearAllPressed() }
         skinColorRestorer.beforeSkinChange(this.keyboardSkinId, skinId)
         this.keyboardSkinId = skinId
+        val guideTextColor = if (skinId == KeyboardSkinId.FEVER) {
+            KeyboardSkinRegistry.find(skinId)?.palette?.text
+        } else {
+            null
+        }
+        guideButtons.forEach { it.setGuideTextColor(guideTextColor) }
         this.themeMode = themeMode
         updateCapsLockUI(capsLockState.value)
 
@@ -887,7 +896,7 @@ class QWERTYKeyboardView @JvmOverloads constructor(
         // 通常時
         stateListDrawable.addState(
             intArrayOf(),
-            idleLayer
+            KeyFaceDrawable(idleLayer)
         )
 
         return stateListDrawable
@@ -1049,8 +1058,7 @@ class QWERTYKeyboardView @JvmOverloads constructor(
     }
 
     private fun updateGuideTextSizes() {
-        val guideButtons = defaultQWERTYButtonsRoman.asList() + numberRowButtons.asList()
-        guideButtons.distinct().forEach { view ->
+        guideButtons.forEach { view ->
             view.guideTextSizeSp = symbolKeymapTextSizeSp
         }
     }
@@ -1580,6 +1588,10 @@ class QWERTYKeyboardView @JvmOverloads constructor(
             binding.key1, binding.key2, binding.key3, binding.key4, binding.key5,
             binding.key6, binding.key7, binding.key8, binding.key9, binding.key0
         )
+    }
+
+    private val guideButtons by lazy {
+        defaultQWERTYButtonsRoman.asList() + numberRowButtons.asList()
     }
 
     private fun attachDefaultKeyLabels() {

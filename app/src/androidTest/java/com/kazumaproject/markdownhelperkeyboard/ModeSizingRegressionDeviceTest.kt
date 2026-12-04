@@ -707,7 +707,6 @@ class ModeSizingRegressionDeviceTest {
             Triple("TENKEY",R.id.candidateHeightLandscapeSettingFragment,"candidate-height-landscape"),
             Triple("SUMIRE",R.id.candidateViewHeightSettingFragment,"sumire-candidate-height-portrait"),
             Triple("SUMIRE",R.id.candidateHeightLandscapeSettingFragment,"sumire-candidate-height-landscape"),
-            Triple("SUMIRE",R.id.hierarchicalFlickAngleMarginFragment,"sumire-angle")
         )
         prefs.edit().putFloat("tenkey_hiragana_key_text_size_sp",32f).putFloat("tenkey_hiragana_guide_text_size_sp",16f)
             .putFloat("sumire_hiragana_key_text_size_sp",32f).putFloat("sumire_hiragana_guide_text_size_sp",16f)

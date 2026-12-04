@@ -1,5 +1,6 @@
 package com.kazumaproject.markdownhelperkeyboard.custom_keyboard.import_export
 
+import com.kazumaproject.custom_keyboard.data.PopupKeyConfigCodec
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -8,6 +9,7 @@ import com.google.gson.reflect.TypeToken
 import com.kazumaproject.custom_keyboard.data.CircularFlickDirection
 import com.kazumaproject.custom_keyboard.data.FlickDirection
 import com.kazumaproject.custom_keyboard.data.KeyActionMapper
+import com.kazumaproject.custom_keyboard.data.QwertyKeyConfigCodec
 import com.kazumaproject.custom_keyboard.data.KeyType
 import com.kazumaproject.custom_keyboard.data.KeyTextInputBehavior
 import com.kazumaproject.custom_keyboard.data.KeyIconBuiltInDrawable
@@ -19,7 +21,6 @@ import com.kazumaproject.custom_keyboard.view.TfbiFlickDirection
 import com.kazumaproject.markdownhelperkeyboard.custom_keyboard.data.CircularFlickMapping
 import com.kazumaproject.markdownhelperkeyboard.custom_keyboard.data.CustomKeyboardLayout
 import com.kazumaproject.markdownhelperkeyboard.custom_keyboard.data.FlickMapping
-import com.kazumaproject.markdownhelperkeyboard.custom_keyboard.data.HierarchicalFlickCodec
 import com.kazumaproject.markdownhelperkeyboard.custom_keyboard.data.KeyDefinition
 import com.kazumaproject.markdownhelperkeyboard.custom_keyboard.data.LongPressFlickMapping
 import com.kazumaproject.markdownhelperkeyboard.custom_keyboard.data.SpacerDefinition
@@ -289,6 +290,18 @@ object KeyboardBackupNormalizer {
                 return@mapIndexedNotNull null
             }
 
+            val qwertyConfig = QwertyKeyConfigCodec.decode(keyDto.qwerty?.toString())
+            if (keyDto.keyType == KeyType.QWERTY.name && qwertyConfig == null) {
+                errors += KeyboardLayoutImportError.ValidationFailed(layoutIndex,
+                    "Invalid QWERTY configuration for key ${keyIndex + 1}")
+                return@mapIndexedNotNull null
+            }
+            val freeFlickConfig = PopupKeyConfigCodec.decode(keyDto.freeFlick?.toString())
+            if (keyDto.keyType == KeyType.FREE_FLICK.name && freeFlickConfig == null) {
+                errors += KeyboardLayoutImportError.ValidationFailed(layoutIndex,
+                    "Invalid Free Flick configuration for key ${keyIndex + 1}")
+                return@mapIndexedNotNull null
+            }
             val identifier = keyDto.keyIdentifier
                 ?.takeIf { it.isNotBlank() && it !in usedKeyIdentifiers }
                 ?: UUID.randomUUID().toString().also {
@@ -314,6 +327,17 @@ object KeyboardBackupNormalizer {
                 warnings = warnings
             )
             val isSpecialKey = keyDto.isSpecialKey ?: false
+            val normalizedLongPressAction = if (isSpecialKey) {
+                remapKeyAction(
+                    action = keyDto.longPressAction,
+                    stableIdsByOldLayoutId = stableIdsByOldLayoutId,
+                    layoutIndex = layoutIndex,
+                    keyIndex = keyIndex,
+                    warnings = warnings
+                )
+            } else {
+                null
+            }
             val normalizedDoubleTapAction = when {
                 !isSpecialKey -> null
                 keyDto.doubleTapEnabled == false -> null
@@ -337,23 +361,6 @@ object KeyboardBackupNormalizer {
                     normalAction = KeyActionMapper.toKeyAction(normalizedTapAction),
                     doubleTapAction = doubleTapAction
                 ).serializedName
-            }
-
-            val hierarchicalFlickJson = try {
-                val definition = keyDto.hierarchicalFlick
-                require(keyDto.keyType != KeyType.HIERARCHICAL_FLICK.name || definition != null) {
-                    "Missing hierarchical flick definition"
-                }
-                definition?.let {
-                    val node = HierarchicalFlickCodec.toRuntime(it)
-                    require(HierarchicalFlickCodec.hasOutput(node.normalMap)) { "Missing normal output" }
-                    HierarchicalFlickCodec.encode(node)
-                }
-            } catch (e: Exception) {
-                errors += KeyboardLayoutImportError.ValidationFailed(
-                    layoutIndex, "Invalid hierarchical flick at key $keyIndex: ${e.message}"
-                )
-                return@mapIndexedNotNull null
             }
 
             val normalizedKey = KeyDefinition(
@@ -381,6 +388,7 @@ object KeyboardBackupNormalizer {
                 ),
                 keyIdentifier = identifier,
                 action = normalizedTapAction,
+                longPressAction = normalizedLongPressAction,
                 rowUnits = keyDto.rowUnits?.coerceAtLeast(0),
                 columnUnits = keyDto.columnUnits?.coerceAtLeast(0),
                 rowSpanUnits = keyDto.rowSpanUnits?.coerceAtLeast(1),
@@ -390,7 +398,9 @@ object KeyboardBackupNormalizer {
                     .dbValue,
                 doubleTapAction = normalizedDoubleTapAction,
                 doubleTapPolicy = normalizedDoubleTapPolicy,
-                hierarchicalFlickJson = hierarchicalFlickJson,
+                popupMapConfigJson = freeFlickConfig?.takeIf { keyDto.keyType == KeyType.FREE_FLICK.name }
+                    ?.copy(keyId = identifier)?.let(PopupKeyConfigCodec::encode),
+                qwertyConfigJson = qwertyConfig?.let(QwertyKeyConfigCodec::encode),
                 textInputBehavior = KeyTextInputBehavior
                     .fromDbValue(keyDto.textInputBehavior)
                     .dbValue

@@ -15,7 +15,6 @@ import com.kazumaproject.core.data.popup.TfbiFlickStartPositionMode
 import com.kazumaproject.core.data.popup.TfbiPopupPresentationMode
 import com.kazumaproject.custom_keyboard.data.CircularFlickDirection
 import com.kazumaproject.custom_keyboard.data.KeyboardInputMode
-import com.kazumaproject.custom_keyboard.data.SumireFlickInputMode
 import com.kazumaproject.custom_keyboard.data.TfbiFlickRotation
 import com.kazumaproject.custom_keyboard.data.buildEvenCircularRanges
 import com.kazumaproject.domain.EmojiSkinToneSupport
@@ -37,11 +36,15 @@ import com.kazumaproject.markdownhelperkeyboard.ime_service.voice_input.VoiceInp
 import com.kazumaproject.markdownhelperkeyboard.ime_service.voice_input.VoiceInputSpaceReplacement
 import com.kazumaproject.markdownhelperkeyboard.gemma.handwriting.GemmaHandwritingLanguage
 import com.kazumaproject.markdownhelperkeyboard.gemma.handwriting.GemmaHandwritingSettings
+import com.kazumaproject.markdownhelperkeyboard.setting_activity.backup.CustomThemeBackup
 import com.kazumaproject.markdownhelperkeyboard.setting_activity.backup.PrefBackup
 import com.kazumaproject.markdownhelperkeyboard.setting_activity.backup.PrefEntry
 import com.kazumaproject.markdownhelperkeyboard.setting_activity.circular_slot.CircularSlotActionSetting
+import java.io.File
+import java.io.InputStream
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
+import timber.log.Timber
 import com.kazumaproject.core.R as CoreR
 
 internal object CustomThemeColorPreferenceKeys {
@@ -114,10 +117,8 @@ object AppPreference {
     const val UTILITY_CALCULATION_PRECISION_KEY = "utility_calculation_precision"
     const val UTILITY_REGIONAL_PROFILE_KEY = "utility_regional_profile"
     const val UTILITY_UNIT_TARGETS_JSON_KEY = "utility_unit_targets_json"
-    const val SUMIRE_U_EXTENSION_MODE_KEY = "sumire_u_extension_mode_preference"
     const val CURSOR_KEY_SWIPE_MOVE_ENABLE_KEY = "cursor_key_swipe_move_enable_preference"
     const val DELETE_KEY_SWIPE_SELECTION_ENABLE_KEY = "delete_key_swipe_selection_enable_preference"
-    const val HIERARCHICAL_FLICK_TRANSITION_VIBRATION_KEY = "hierarchical_flick_transition_vibration_preference"
     const val GESTURE_TWO_FINGER_SWIPE_LEFT_KEY = "gesture_two_finger_swipe_left_preference"
     const val GESTURE_TWO_FINGER_SWIPE_RIGHT_KEY = "gesture_two_finger_swipe_right_preference"
     const val GESTURE_TWO_FINGER_SWIPE_UP_KEY = "gesture_two_finger_swipe_up_preference"
@@ -160,15 +161,16 @@ object AppPreference {
     const val FLICK_THRESHOLD_SHAPE_KEY = "flick_threshold_shape_preference"
     const val TFBI_DIAGONAL_RECOGNITION_MODE_KEY = "tfbi_diagonal_recognition_mode_preference"
     const val SUMIRE_FLICK_ROTATION_KEY = "sumire_flick_rotation_preference"
-    const val SUMIRE_FLICK_INPUT_MODE_KEY = "sumire_flick_input_mode_preference"
     const val SUMIRE_MODE_KEY_HIGHLIGHT_KEY = "sumire_mode_key_highlight_preference"
     const val FLICK_TFBI_POPUP_PRESENTATION_KEY = "flick_tfbi_popup_presentation_preference"
     const val FLICK_TFBI_FLICK_START_POSITION_KEY =
         "flick_tfbi_flick_start_position_preference"
     const val FLICK_EDITOR_PREVIEW_KEY = "flick_editor_preview_preference"
     const val TENKEY_SHOW_FLICK_POPUP_KEY = "tenkey_show_flick_popup_preference"
+    const val TENKEY_FLICK_POPUP_POSITION_KEY = "tenkey_flick_popup_position_preference"
     const val TENKEY_SHOW_LONG_PRESS_POPUP_KEY = "tenkey_show_long_press_popup_preference"
     const val SUMIRE_SHOW_FLICK_POPUP_KEY = "sumire_show_flick_popup_preference"
+    const val SUMIRE_FLICK_POPUP_POSITION_KEY = "sumire_flick_popup_position_preference"
     const val SUMIRE_SHOW_LONG_PRESS_POPUP_KEY = "sumire_show_long_press_popup_preference"
     const val TENKEY_KEYMAP_GUIDE_JAPANESE_KEY = "tenkey_keymap_guide"
     const val TENKEY_KEYMAP_GUIDE_ENGLISH_KEY = "tenkey_keymap_guide_english"
@@ -367,12 +369,6 @@ object AppPreference {
         Pair("flick_guide_text_size_sp_preference", 9)
     private val FLICK_GUIDE_MAX_CHARACTERS_PREFERENCE =
         Pair("flick_guide_max_characters_preference", 1)
-    private val HIERARCHICAL_FLICK_MODE_SWITCH_ANGLE_MARGIN =
-        Pair("hierarchical_flick_mode_switch_angle_margin_preference", 20)
-    private val HIERARCHICAL_FLICK_STAGE_THRESHOLD_MULTIPLIER =
-        Pair("hierarchical_flick_stage_threshold_multiplier_preference", 100)
-    private val HIERARCHICAL_FLICK_TRANSITION_VIBRATION_PREFERENCE =
-        Pair(HIERARCHICAL_FLICK_TRANSITION_VIBRATION_KEY, true)
 
     private val CUSTOM_KEYBOARD_TWO_WORDS_OUTPUTS =
         Pair("custom_keyboard_two_words_preference", true)
@@ -418,6 +414,9 @@ object AppPreference {
 
     private val QWERTY_ZENKAKU_SPACE_PREFERENCE =
         Pair("qwerty_romaji_zenkaku_space_preference", false)
+
+    private val QWERTY_ROMAJI_INITIAL_INPUT_MODE =
+        Pair("qwerty_romaji_initial_input_mode_preference", "japanese")
 
     private val QWERTY_ROMAJI_HANKAKU_NUMBER_PREFERENCE =
         Pair("qwerty_romaji_hankaku_number_preference", false)
@@ -516,8 +515,6 @@ object AppPreference {
         Pair("sumire_restore_input_mode_only_within_time_preference", false)
     private val SUMIRE_RESTORE_INPUT_MODE_TIMEOUT_MINUTES_PREFERENCE =
         Pair("sumire_restore_input_mode_timeout_minutes_preference", 5)
-    private val SUMIRE_U_EXTENSION_MODE_PREFERENCE =
-        Pair(SUMIRE_U_EXTENSION_MODE_KEY, "up_right")
     private val CURSOR_KEY_SWIPE_MOVE_ENABLE_PREFERENCE =
         Pair(CURSOR_KEY_SWIPE_MOVE_ENABLE_KEY, true)
     private val DELETE_KEY_SWIPE_SELECTION_ENABLE_PREFERENCE =
@@ -915,6 +912,7 @@ object AppPreference {
         Pair("qwerty_keyboard_margin_end_dp_landscape_preference", 0)
 
     private val ZENZ_MODEL_URI_PREFERENCE = Pair("zenz_model_uri_preference", "")
+    private const val ZENZ_MODEL_SELECTION_VERSION = "zenz_model_selection_version"
     private val ENABLE_GEMMA_TRANSLATION_PREFERENCE =
         Pair("gemma_translation_enable_preference", false)
     private val GEMMA_TRANSLATION_BACKEND_PREFERENCE =
@@ -1055,8 +1053,22 @@ object AppPreference {
                 } catch (_: Throwable) {
                     // init completed its future exceptionally; the loading UI owns retry.
                 }
+                runCatching { removeObsoleteCandidateScorerData(context.applicationContext) }
+                    .onFailure { Timber.w(it, "Could not remove obsolete candidate scorer data") }
             }, "AppPreferenceInit").start()
         }
+    }
+
+    private fun removeObsoleteCandidateScorerData(context: Context) {
+        context.deleteSharedPreferences("candidate_scoring_models")
+        // The importer wrote copies here. Never follow paths from the old preferences.
+        val directory = File(context.noBackupFilesDir.canonicalFile, "candidate-scorer")
+        if (!directory.isDirectory || directory.canonicalFile != directory) return
+        val extensions = setOf("gguf", "onnx", "model")
+        directory.listFiles { file ->
+            file.isFile && file.name.startsWith("scorer-") && file.extension in extensions
+        }?.forEach { it.delete() }
+        directory.delete()
     }
 
     suspend fun awaitInitializationSuspending() = kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
@@ -1084,6 +1096,7 @@ object AppPreference {
                 appContext.codeCacheDir.setReadOnly()
                 isTabletDevice = context.resources.getBoolean(CoreR.bool.isTablet)
                 loadedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
+                CustomQwertyPopupPreferences.migrate(preferences)
                 com.kazumaproject.markdownhelperkeyboard.setting_activity.keyboard_size.IndependentKeyboardSizePreferences.migrate(preferences)
                 migrateCandidateHeightDefaultsIfNeeded()
                 removeUnsafeLegacyGemmaHandwritingPrompt()
@@ -1092,6 +1105,7 @@ object AppPreference {
                 migrateSumireKeymapGuideModesIfNeeded()
                 migrateGojuonKeyboardTypeIfNeeded(context)
                 migrateSumirePreferenceIfNeeded()
+                removeRetiredFlickPreferences()
                 initialized = true
                 initialization.complete(Unit)
             } catch (failure: Throwable) {
@@ -1732,6 +1746,14 @@ object AppPreference {
             it.putBoolean(QWERTY_ENABLE_FLICK_DOWN_WINDOW.first, value ?: false)
         }
 
+    var qwerty_romaji_initial_input_mode_preference: String
+        get() = preferences.getString(
+            QWERTY_ROMAJI_INITIAL_INPUT_MODE.first, QWERTY_ROMAJI_INITIAL_INPUT_MODE.second
+        ) ?: QWERTY_ROMAJI_INITIAL_INPUT_MODE.second
+        set(value) = preferences.edit {
+            it.putString(QWERTY_ROMAJI_INITIAL_INPUT_MODE.first, value)
+        }
+
     var qwerty_enable_zenkaku_space_preference: Boolean?
         get() = preferences.getBoolean(
             QWERTY_ZENKAKU_SPACE_PREFERENCE.first, QWERTY_ZENKAKU_SPACE_PREFERENCE.second
@@ -1998,16 +2020,11 @@ object AppPreference {
             it.putString(SUMIRE_FLICK_ROTATION_KEY, value.preferenceValue)
         }
 
-    var sumire_flick_input_mode_preference: SumireFlickInputMode
-        get() = SumireFlickInputMode.fromPreferenceValue(
-            preferences.getString(SUMIRE_FLICK_INPUT_MODE_KEY, SumireFlickInputMode.ALL.preferenceValue)
-        )
-        set(value) = preferences.edit {
-            it.putString(SUMIRE_FLICK_INPUT_MODE_KEY, value.preferenceValue)
-        }
-
     val tenkey_show_flick_popup_preference: Boolean
         get() = preferences.getBoolean(TENKEY_SHOW_FLICK_POPUP_KEY, true)
+
+    val tenkeyFlickPopupAboveKey: Boolean
+        get() = preferences.getString(TENKEY_FLICK_POPUP_POSITION_KEY, null) == "above_key"
 
     val tenkey_show_long_press_popup_preference: Boolean
         get() = preferences.getBoolean(TENKEY_SHOW_LONG_PRESS_POPUP_KEY, true)
@@ -2015,54 +2032,15 @@ object AppPreference {
     val sumire_show_flick_popup_preference: Boolean
         get() = preferences.getBoolean(SUMIRE_SHOW_FLICK_POPUP_KEY, true)
 
+    val sumireFlickPopupAboveKey: Boolean
+        get() = preferences.getString(SUMIRE_FLICK_POPUP_POSITION_KEY, null) == "above_key"
+
     val sumire_show_long_press_popup_preference: Boolean
         get() = preferences.getBoolean(SUMIRE_SHOW_LONG_PRESS_POPUP_KEY, true)
 
     var sumire_mode_key_highlight_preference: Boolean
         get() = preferences.getBoolean(SUMIRE_MODE_KEY_HIGHLIGHT_KEY, false)
         set(value) = preferences.edit { it.putBoolean(SUMIRE_MODE_KEY_HIGHLIGHT_KEY, value) }
-
-    var hierarchical_flick_mode_switch_angle_margin_preference: Int
-        get() = preferences.getInt(
-            HIERARCHICAL_FLICK_MODE_SWITCH_ANGLE_MARGIN.first,
-            HIERARCHICAL_FLICK_MODE_SWITCH_ANGLE_MARGIN.second
-        ).coerceIn(0, 34)
-        set(value) = preferences.edit {
-            it.putInt(
-                HIERARCHICAL_FLICK_MODE_SWITCH_ANGLE_MARGIN.first,
-                value.coerceIn(0, 34)
-            )
-        }
-
-    var hierarchical_flick_stage_threshold_multiplier_preference: Float
-        get() = (preferences.getInt(
-            HIERARCHICAL_FLICK_STAGE_THRESHOLD_MULTIPLIER.first,
-            HIERARCHICAL_FLICK_STAGE_THRESHOLD_MULTIPLIER.second
-        ).coerceIn(100, 250) / 100f)
-        set(value) = preferences.edit {
-            it.putInt(
-                HIERARCHICAL_FLICK_STAGE_THRESHOLD_MULTIPLIER.first,
-                (value * 100).toInt().coerceIn(100, 250)
-            )
-        }
-
-    var hierarchical_flick_transition_vibration_preference: Boolean
-        get() = preferences.getBoolean(
-            HIERARCHICAL_FLICK_TRANSITION_VIBRATION_PREFERENCE.first,
-            HIERARCHICAL_FLICK_TRANSITION_VIBRATION_PREFERENCE.second
-        )
-        set(value) = preferences.edit {
-            it.putBoolean(HIERARCHICAL_FLICK_TRANSITION_VIBRATION_PREFERENCE.first, value)
-        }
-
-    var sumire_u_extension_mode_preference: String
-        get() = preferences.getString(
-            SUMIRE_U_EXTENSION_MODE_PREFERENCE.first,
-            SUMIRE_U_EXTENSION_MODE_PREFERENCE.second
-        ) ?: "up_right"
-        set(value) = preferences.edit {
-            it.putString(SUMIRE_U_EXTENSION_MODE_PREFERENCE.first, value)
-        }
 
     var cursor_key_swipe_move_enable_preference: Boolean
         get() = preferences.getBoolean(
@@ -2975,6 +2953,10 @@ object AppPreference {
             it.putBoolean(CUSTOM_DIRECT_INPUT_REPLACE_COMPOSING_KEY, value)
         }
 
+    var custom_keyboard_show_key_preview: Boolean
+        get() = preferences.getBoolean("custom_keyboard_show_key_preview", true)
+        set(value) = preferences.edit { it.putBoolean("custom_keyboard_show_key_preview", value) }
+
     var custom_keyboard_input_in_empty_areas_preference: Boolean
         get() = preferences.getBoolean(
             CUSTOM_KEYBOARD_INPUT_IN_EMPTY_AREAS_PREFERENCE.first,
@@ -3045,8 +3027,21 @@ object AppPreference {
             it.putString(SUMIRE_INPUT_SELECTION_PREFERENCE.first, value ?: "toggle-default")
         }
 
+    /** Remove retired settings on startup, including after restoring an old preferences backup. */
+    private fun removeRetiredFlickPreferences() {
+        val oldMode = "sumire_flick_input_mode_preference"
+        val oldAngle = "hierarchical_flick_mode_switch_angle_margin_preference"
+        val oldStyle = preferences.getString(NEW_SUMIRE_STYLE_KEY, "default") == "third-flick"
+        if (!oldStyle && !preferences.contains(oldMode) && !preferences.contains(oldAngle)) return
+        preferences.edit {
+            it.remove(oldMode).remove(oldAngle)
+            if (oldStyle) it.putString(NEW_SUMIRE_STYLE_KEY, "default").putString(NEW_SUMIRE_METHOD_KEY, "flick")
+        }
+    }
+
     var sumire_keyboard_style: String
-        get() = preferences.getString(NEW_SUMIRE_STYLE_KEY, "default") ?: "default"
+        get() = preferences.getString(NEW_SUMIRE_STYLE_KEY, "default")
+            ?.takeIf { it in setOf("default", "circle", "second-flick", "center-guide-flick", "sumire", "free-popup") } ?: "default"
         set(value) = preferences.edit {
             it.putString(NEW_SUMIRE_STYLE_KEY, value)
         }
@@ -3830,6 +3825,9 @@ object AppPreference {
         set(value) = preferences.edit {
             it.putFloat(TENKEY_POPUP_TEXT_SIZE_SP.first, value ?: TENKEY_POPUP_TEXT_SIZE_SP.second)
         }
+
+    val custom_qwerty_popup_preferences: CustomQwertyPopupPreferences
+        get() = CustomQwertyPopupPreferences(preferences)
 
     var qwerty_key_preview_popup_size_scale_percent: Int?
         get() = preferences.getInt(
@@ -4704,7 +4702,12 @@ object AppPreference {
         ) ?: ""
         set(value) = preferences.edit {
             it.putString(ZENZ_MODEL_URI_PREFERENCE.first, value)
+            // Selecting the same URI again can mean that its model bytes were replaced.
+            it.putString(ZENZ_MODEL_SELECTION_VERSION, java.util.UUID.randomUUID().toString())
         }
+
+    val zenz_model_selection_version: String
+        get() = preferences.getString(ZENZ_MODEL_SELECTION_VERSION, "").orEmpty()
 
     var enable_gemma_translation_preference: Boolean
         get() = preferences.getBoolean(
@@ -5386,6 +5389,60 @@ object AppPreference {
         )
     }
 
+    private val customThemeBackup by lazy {
+        CustomThemeBackup(
+            preferenceDefaults = listOf(
+                KEYBOARD_THEME_MODE,
+                KeyboardSkinId.PREFERENCE_KEY to KeyboardSkinId.DEFAULT.preferenceValue,
+                CUSTOM_THEME_BG_COLOR,
+                CUSTOM_THEME_KEY_COLOR,
+                CUSTOM_THEME_SPECIAL_KEY_COLOR,
+                CUSTOM_THEME_KEY_TEXT_COLOR,
+                CUSTOM_THEME_SPECIAL_KEY_TEXT_COLOR,
+                CUSTOM_THEME_CANDIDATE_TEXT_COLOR,
+                CUSTOM_THEME_CANDIDATE_ITEM_BG_COLOR,
+                CUSTOM_THEME_CANDIDATE_ITEM_PRESSED_BG_COLOR,
+                CUSTOM_THEME_CANDIDATE_EMPTY_POPUP_BG_COLOR,
+                CUSTOM_THEME_CANDIDATE_EMPTY_POPUP_TEXT_COLOR,
+                CUSTOM_THEME_SHORTCUT_ICON_COLOR,
+                KEY_POPUP_USE_CUSTOM_COLOR,
+                KEY_POPUP_BACKGROUND_COLOR,
+                KEY_POPUP_TEXT_COLOR,
+                CUSTOM_THEME_INPUT_COLOR_ENABLE,
+                CUSTOM_THEME_PRE_EDIT_BG,
+                CUSTOM_THEME_PRE_EDIT_TEXT,
+                CUSTOM_THEME_POST_EDIT_BG,
+                CUSTOM_THEME_POST_EDIT_TEXT,
+                CUSTOM_THEME_BORDER_ENABLE,
+                CUSTOM_THEME_BORDER_COLOR,
+                CUSTOM_THEME_BORDER_WIDTH,
+                ROUND_KEYBOARD_CORNER_PREFERENCE,
+                KEYBOARD_CORNER_RADIUS_DP_PREFERENCE,
+                KEYBOARD_CORNER_TOP_LEFT_PREFERENCE,
+                KEYBOARD_CORNER_TOP_RIGHT_PREFERENCE,
+                KEYBOARD_CORNER_BOTTOM_LEFT_PREFERENCE,
+                KEYBOARD_CORNER_BOTTOM_RIGHT_PREFERENCE,
+                LIQUID_GLASS_ENABLE,
+                LIQUID_GLASS_BLUR_RADIUS,
+                LIQUID_GLASS_KEY_ALPHA,
+            ),
+            integerRanges = mapOf(
+                CUSTOM_THEME_BORDER_WIDTH.first to 1..8,
+                KEYBOARD_CORNER_RADIUS_DP_PREFERENCE.first to 0..64,
+                LIQUID_GLASS_BLUR_RADIUS.first to 0..255,
+                LIQUID_GLASS_KEY_ALPHA.first to 0..255,
+            ),
+            stringValues = mapOf(
+                KEYBOARD_THEME_MODE.first to setOf("default", "light", "dark", "custom"),
+                KeyboardSkinId.PREFERENCE_KEY to KeyboardSkinId.entries.map { it.preferenceValue }.toSet(),
+            ),
+        )
+    }
+
+    internal fun exportCustomThemeToJson(): String = customThemeBackup.export(preferences)
+
+    internal fun importCustomThemeFromJson(input: InputStream) = customThemeBackup.restore(input, preferences)
+
     /**
      * SharedPreferences 全体を JSON として書き出す（将来キーが増えても自動対応）
      */
@@ -5456,6 +5513,7 @@ object AppPreference {
         }
         migrateSumireKeymapGuideModesIfNeeded()
         migrateGojuonKeyboardTypeIfNeeded()
+        CustomQwertyPopupPreferences.migrate(preferences)
         com.kazumaproject.markdownhelperkeyboard.setting_activity.keyboard_size.IndependentKeyboardSizePreferences.migrate(preferences)
         return backup.shortcutIds
     }
