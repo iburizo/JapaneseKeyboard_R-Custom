@@ -2,6 +2,7 @@ package com.kazumaproject.markdownhelperkeyboard.setting_activity.ui.opensource
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.kazumaproject.markdownhelperkeyboard.BuildConfig
 import com.kazumaproject.markdownhelperkeyboard.dictionary_override.ClassifiedDictionaries
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -99,6 +100,7 @@ class OpenSourceLicensesTest {
             val notices = module.getJSONArray("notices")
             for (j in 0 until notices.length()) {
                 val notice = notices.getJSONObject(j)
+                if (notice.optString("sourceSet") == "full" && !BuildConfig.HAS_ZENZ) continue
                 val bytes = context.assets.open(notice.getString("asset")).use { it.readBytes() }
                 val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
                 assertEquals(notice.getString("asset"), notice.getString("sha256"), hash)

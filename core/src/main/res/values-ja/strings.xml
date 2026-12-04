@@ -291,4 +291,5 @@
 
     <string name="key_action_show_clipboard_history">クリップボード履歴</string>
     <string name="sumire_special_key_dialog_title_long_press">長押し</string>
+    <string name="custom_key_unsupported">このキーの形式には対応していません。</string>
 </resources>

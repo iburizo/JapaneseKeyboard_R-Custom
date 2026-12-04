@@ -168,7 +168,10 @@ data class KeyData(
     val keyType: KeyType = if (isFlickable) KeyType.CIRCULAR_FLICK else KeyType.NORMAL,
     val specialKeyColorStyle: SpecialKeyColorStyle = SpecialKeyColorStyle.SPECIAL,
     val doubleTapBinding: DoubleTapBinding? = null,
-    val textInputBehavior: KeyTextInputBehavior = KeyTextInputBehavior.NORMAL
+    val textInputBehavior: KeyTextInputBehavior = KeyTextInputBehavior.NORMAL,
+    val qwertyConfig: QwertyKeyConfig? = null,
+    val popupMapConfig: PopupKeyConfig? = null,
+    val longPressAction: KeyAction? = null
 )
 
 data class GridPlacement(
@@ -607,7 +610,6 @@ data class KeyboardLayout(
     val twoStepFlickKeyMaps: Map<String, Map<TfbiFlickDirection, Map<TfbiFlickDirection, String>>> = emptyMap(),
     val longPressFlickKeyMaps: Map<String, Map<FlickDirection, String>> = emptyMap(),
     val twoStepLongPressKeyMaps: Map<String, Map<TfbiFlickDirection, Map<TfbiFlickDirection, String>>> = emptyMap(),
-    val hierarchicalFlickMaps: Map<String, TfbiFlickNode.StatefulKey> = emptyMap(),
     val items: List<KeyboardLayoutItem> = keys.map { it.toKeyItem() },
     val columnUnitCount: Int = columnCount * 2,
     val rowUnitCount: Int = rowCount * 2,
@@ -639,9 +641,16 @@ enum class KeyType {
 
     STICKY_TWO_STEP_FLICK,
 
-    HIERARCHICAL_FLICK,
+    /** User-defined popup maps with arbitrary text and map transitions. */
+    FREE_FLICK,
 
-    FLICK_LONG_PRESS
+    FLICK_LONG_PRESS,
+
+    /** Configurable key preview and a grid of long-press alternatives. */
+    QWERTY,
+
+    /** A tap and four flick directions that can each input text or run an action. */
+    MIXED_FLICK
 }
 
 enum class ShapeType {

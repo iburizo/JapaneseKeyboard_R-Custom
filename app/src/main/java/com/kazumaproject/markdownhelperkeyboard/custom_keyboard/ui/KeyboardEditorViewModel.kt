@@ -9,7 +9,6 @@ import com.kazumaproject.custom_keyboard.data.GridPlacement
 import com.kazumaproject.custom_keyboard.data.KeyAction
 import com.kazumaproject.custom_keyboard.data.KeyData
 import com.kazumaproject.custom_keyboard.data.KeyItem
-import com.kazumaproject.custom_keyboard.data.TfbiFlickNode
 import com.kazumaproject.custom_keyboard.data.KeyType
 import com.kazumaproject.custom_keyboard.data.KeyboardLayout
 import com.kazumaproject.custom_keyboard.data.KeyboardLayoutItem
@@ -80,6 +79,13 @@ data class EditorUiState(
     val showRowColumnDeleteButtons: Boolean = true
 )
 
+internal val EditorUiState.placementSpan: GridSpan
+    get() = when (val mode = editorMode) {
+        is KeyboardEditorMode.PlacingNewKey -> mode.span
+        is KeyboardEditorMode.PlacingSpacer -> mode.span
+        is KeyboardEditorMode.MovingExistingItem, KeyboardEditorMode.Normal -> placementCursor?.span ?: GridSpan(1, 1)
+    }
+
 data class LayoutTemplate(val nameResId: Int, val layout: KeyboardLayout)
 
 private data class EditorContentSnapshot(
@@ -124,10 +130,6 @@ class KeyboardEditorViewModel @Inject constructor(
             KeyboardDefaultLayouts.createToggleKanaTemplateLayout()
         ),
         LayoutTemplate(
-            R.string.template_three_stage_flick,
-            KeyboardDefaultLayouts.createThreeStageFlickKanaTemplateLayout()
-        ),
-        LayoutTemplate(
             R.string.template_flick_english_cursor,
             KeyboardDefaultLayouts.createFlickEnglishTemplateLayout(
                 isDefaultKey = true,
@@ -137,6 +139,14 @@ class KeyboardEditorViewModel @Inject constructor(
         LayoutTemplate(
             R.string.template_qwerty,
             KeyboardDefaultLayouts.createQwertyTemplateLayout()
+        ),
+        LayoutTemplate(
+            R.string.template_qwerty_number,
+            KeyboardDefaultLayouts.createQwertyNumberTemplateLayout()
+        ),
+        LayoutTemplate(
+            R.string.template_qwerty_symbol,
+            KeyboardDefaultLayouts.createQwertySymbolTemplateLayout()
         ),
         LayoutTemplate(
             R.string.template_empty_5x4_flexible,
@@ -238,13 +248,6 @@ class KeyboardEditorViewModel @Inject constructor(
                     _uiState.update { it.copy(navigateBack = true) }
                 }
         }
-    }
-
-    fun onCancelEditing() {
-        currentEditingId = null
-        initialContent = null
-        isButtonDeletionWarningSuppressed = false
-        _uiState.value = EditorUiState()
     }
 
     fun hasUnsavedChanges(): Boolean {
@@ -789,7 +792,6 @@ class KeyboardEditorViewModel @Inject constructor(
             twoStepFlickKeyMaps = twoStepFlickKeyMaps.filterKeys { it !in removedKeyIds },
             longPressFlickKeyMaps = longPressFlickKeyMaps.filterKeys { it !in removedKeyIds },
             twoStepLongPressKeyMaps = twoStepLongPressKeyMaps.filterKeys { it !in removedKeyIds },
-            hierarchicalFlickMaps = hierarchicalFlickMaps.filterKeys { it !in removedKeyIds }
         )
     }
 
@@ -802,7 +804,7 @@ class KeyboardEditorViewModel @Inject constructor(
         val placementTarget = adjustHalfRowHalfCellTarget(state, safeTarget, mode)
         val cursor = PlacementCursor(
             target = placementTarget,
-            span = mode.span(),
+            span = state.placementSpan,
             policy = mode.policy(),
             source = source
         )
@@ -965,16 +967,6 @@ class KeyboardEditorViewModel @Inject constructor(
             placement = GridPlacement(0, 0, span.rowSpanUnits, span.columnSpanUnits)
         )
 
-    private fun KeyboardEditorMode.span(): GridSpan = when (this) {
-        KeyboardEditorMode.Normal -> GridSpan(1, 1)
-        is KeyboardEditorMode.PlacingNewKey -> span
-        is KeyboardEditorMode.PlacingSpacer -> span
-        is KeyboardEditorMode.MovingExistingItem -> {
-            val item = _uiState.value.layout.items.first { it.id == itemId }
-            GridSpan(item.placement.rowSpanUnits, item.placement.columnSpanUnits)
-        }
-    }
-
     private fun KeyboardEditorMode.policy(): InsertionPolicy = when (this) {
         KeyboardEditorMode.Normal -> InsertionPolicy.Auto2D
         is KeyboardEditorMode.PlacingNewKey -> policy
@@ -1008,8 +1000,7 @@ class KeyboardEditorViewModel @Inject constructor(
         twoStepLongPressMap: Map<TfbiFlickDirection, Map<TfbiFlickDirection, String>>,
         circularFlickMaps: List<Map<CircularFlickDirection, FlickAction>> = emptyList(),
         flexibleRowSpanUnits: Int? = null,
-        flexibleColumnSpanUnits: Int? = null,
-        hierarchicalFlick: TfbiFlickNode.StatefulKey? = null
+        flexibleColumnSpanUnits: Int? = null
     ): Boolean {
         val keyId = newKeyData.keyId ?: run {
             Timber.e("FATAL: updateKeyAndMappings received a KeyData with a null keyId!")
@@ -1021,13 +1012,6 @@ class KeyboardEditorViewModel @Inject constructor(
             val layout = currentState.layout
 
             val oldKeyData = layout.keys.find { it.keyId == keyId } ?: return@update currentState
-            val finalHierarchicalMaps = layout.hierarchicalFlickMaps.toMutableMap()
-            if (newKeyData.keyType == KeyType.HIERARCHICAL_FLICK) {
-                val definition = hierarchicalFlick ?: finalHierarchicalMaps[keyId] ?: return@update currentState
-                finalHierarchicalMaps[keyId] = definition.copy(label = newKeyData.label)
-            } else {
-                finalHierarchicalMaps.remove(keyId)
-            }
             val finalFlickMaps = layout.flickKeyMaps.toMutableMap()
             val finalCircularFlickMaps = layout.circularFlickKeyMaps.toMutableMap()
             val finalTwoStepMaps = layout.twoStepFlickKeyMaps.toMutableMap()
@@ -1119,7 +1103,6 @@ class KeyboardEditorViewModel @Inject constructor(
                     finalTwoStepMaps.remove(crushedKeyId)
                     finalLongPressFlickMaps.remove(crushedKeyId)
                     finalTwoStepLongPressMaps.remove(crushedKeyId)
-                    finalHierarchicalMaps.remove(crushedKeyId)
                 }
 
                 val canonicalLayout = layout.copyWithItems(updatedItems).withCanonicalFlexibleBounds()
@@ -1133,7 +1116,6 @@ class KeyboardEditorViewModel @Inject constructor(
                 }
 
                 val newLayout = canonicalLayout.copy(
-                    hierarchicalFlickMaps = finalHierarchicalMaps,
                     flickKeyMaps = finalFlickMaps,
                     circularFlickKeyMaps = finalCircularFlickMaps,
                     twoStepFlickKeyMaps = finalTwoStepMaps,
@@ -1166,11 +1148,9 @@ class KeyboardEditorViewModel @Inject constructor(
                 finalTwoStepMaps.remove(it)
                 finalLongPressFlickMaps.remove(it)
                 finalTwoStepLongPressMaps.remove(it)
-                finalHierarchicalMaps.remove(it)
             }
 
             val newLayout = layout.copyWithKeys(finalKeys).copy(
-                hierarchicalFlickMaps = finalHierarchicalMaps,
                 flickKeyMaps = finalFlickMaps,
                 circularFlickKeyMaps = finalCircularFlickMaps,
                 twoStepFlickKeyMaps = finalTwoStepMaps,
@@ -1198,7 +1178,7 @@ class KeyboardEditorViewModel @Inject constructor(
         finalTwoStepLongPressMaps: MutableMap<String, Map<TfbiFlickDirection, Map<TfbiFlickDirection, String>>>
     ) {
         when (newKeyData.keyType) {
-            KeyType.HIERARCHICAL_FLICK -> {
+            KeyType.FREE_FLICK -> {
                 finalFlickMaps.remove(keyId)
                 finalCircularFlickMaps.remove(keyId)
                 finalLongPressFlickMaps.remove(keyId)
@@ -1651,12 +1631,6 @@ class KeyboardEditorViewModel @Inject constructor(
             if (newKeyId != null) newKeyId to flickActions else null
         }.toMap()
 
-        val reKeyedHierarchicalMaps = keysWithEnsuredIds.mapNotNull { key ->
-            val definition = templateLayout.hierarchicalFlickMaps[key.keyId]
-                ?: templateLayout.hierarchicalFlickMaps[key.label]
-            definition?.let { key.keyId!! to it }
-        }.toMap()
-
         val reKeyedTwoStepMaps = templateLayout.twoStepFlickKeyMaps.mapNotNull { (labelKey, map) ->
             val newKeyId = labelToIdMap[labelKey]
             if (newKeyId != null) newKeyId to map else null
@@ -1697,7 +1671,6 @@ class KeyboardEditorViewModel @Inject constructor(
         }
 
         val finalLayout = finalLayoutBase.copy(
-            hierarchicalFlickMaps = reKeyedHierarchicalMaps,
             flickKeyMaps = reKeyedFlickMaps,
             circularFlickKeyMaps = reKeyedCircularFlickMaps,
             twoStepFlickKeyMaps = reKeyedTwoStepMaps,

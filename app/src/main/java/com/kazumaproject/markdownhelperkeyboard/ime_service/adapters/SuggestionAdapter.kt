@@ -461,6 +461,7 @@ class SuggestionAdapter internal constructor(
 
     private var showDictionaryCandidateLabels: Boolean = false
     private val candidateItemColorState = CandidateItemColorState()
+    private var feverCandidateBorders = false
 
     private var candidateEmptyDrawableColor: Int? = null
     private var candidateEmptyDrawableTextColor: Int? = null
@@ -493,6 +494,7 @@ class SuggestionAdapter internal constructor(
         candidateYomiMode = source.candidateYomiMode
         candidateTextSize = source.candidateTextSize
         candidateTextColor = source.candidateTextColor
+        feverCandidateBorders = source.feverCandidateBorders
         candidateDividerColor = source.candidateDividerColor
         candidateDividerVerticalMarginDp = source.candidateDividerVerticalMarginDp
         showCandidateYomiForLiveConversion = source.showCandidateYomiForLiveConversion
@@ -915,6 +917,7 @@ class SuggestionAdapter internal constructor(
     internal fun submitContent(
         content: CandidateStripContent,
         inlineSuggestionState: InlineSuggestionStripState,
+        commitInitialCandidates: Boolean = false,
     ) {
         val layoutModeChanged =
             CandidateStripLayoutPolicy.shouldUseLinearHorizontalLayout(currentContent) !=
@@ -925,6 +928,7 @@ class SuggestionAdapter internal constructor(
         submitContent(
             content = content,
             inlineSuggestionState = inlineSuggestionState,
+            commitInitialCandidates = commitInitialCandidates,
             onCommitted = if (layoutModeChanged || candidateSuggestions != nextCandidates) {
                 { onListUpdated?.invoke() }
             } else {
@@ -936,6 +940,7 @@ class SuggestionAdapter internal constructor(
     private fun submitContent(
         content: CandidateStripContent,
         inlineSuggestionState: InlineSuggestionStripState = this.inlineSuggestionStripState,
+        commitInitialCandidates: Boolean = false,
         onCommitted: (() -> Unit)?,
     ) {
         traceDebugSection("SuggestionAdapter.submitContent") {
@@ -947,11 +952,14 @@ class SuggestionAdapter internal constructor(
             inlineSuggestionStripState = inlineSuggestionState
             candidateSuggestions = content.candidatesForClicks()
             updateInlineSuggestionRecyclerViews()
-            rebuildDisplayItems(onCommitted)
+            rebuildDisplayItems(onCommitted, commitInitialCandidates)
         }
     }
 
-    private fun rebuildDisplayItems(onCommitted: (() -> Unit)? = null) {
+    private fun rebuildDisplayItems(
+        onCommitted: (() -> Unit)? = null,
+        commitInitialCandidates: Boolean = false,
+    ) {
         if (released) return
 
         measureDebugSection("SuggestionAdapter.rebuildDisplayItems") {
@@ -964,6 +972,13 @@ class SuggestionAdapter internal constructor(
 
             val newStartAnchorSignature = startAnchorSignatureFor(newItems)
             val generation = ++displayGeneration
+            if (commitInitialCandidates && displayItems.isEmpty() &&
+                newItems.isNotEmpty() && newItems.all { it is SuggestionDisplayItem.CandidateItem }
+            ) {
+                // AsyncListDiffer can insert directly from null. Clearing the committed empty
+                // list also invalidates any previous update still waiting on the diff executor.
+                differ.submitList(null)
+            }
             differ.submitList(newItems) {
                 if (released || generation != displayGeneration) return@submitList
                 val previousStartAnchorSignature = committedStartAnchorSignature
@@ -2322,6 +2337,12 @@ class SuggestionAdapter internal constructor(
         notifyItemRangeChanged(0, itemCount)
     }
 
+    fun setFeverCandidateBorders(enabled: Boolean) {
+        if (feverCandidateBorders == enabled) return
+        feverCandidateBorders = enabled
+        notifyItemRangeChanged(0, itemCount)
+    }
+
     fun setCandidateItemColors(backgroundColor: Int?, pressedColor: Int?, cornerRadiusDp: Float = 16f) {
         if (!candidateItemColorState.setColors(backgroundColor, pressedColor, cornerRadiusDp)) return
         notifyItemRangeChanged(0, itemCount)
@@ -2608,6 +2629,11 @@ class SuggestionAdapter internal constructor(
                     divider.layoutParams = params
                 }
             }
+        }
+        if (feverCandidateBorders) {
+            itemView.background = com.kazumaproject.core.ui.skin.KeyboardSkinRegistry
+                .find(com.kazumaproject.core.domain.skin.KeyboardSkinId.FEVER)?.keyDrawable(itemView.resources)
+            return
         }
         if (backgroundColor == null && pressedColor == null) {
             itemView.setBackgroundResource(defaultCandidateItemBackgroundRes())

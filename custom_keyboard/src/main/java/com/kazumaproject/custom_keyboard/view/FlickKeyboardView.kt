@@ -1,5 +1,6 @@
 package com.kazumaproject.custom_keyboard.view
 
+import com.kazumaproject.custom_keyboard.data.KeyboardLayoutOrigin
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -34,8 +35,10 @@ import androidx.annotation.DrawableRes
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.os.HandlerCompat
 import com.google.android.material.R
 import com.kazumaproject.core.domain.skin.KeyboardSkinId
+import com.kazumaproject.core.ui.KeyFaceDrawable
 import com.kazumaproject.core.ui.skin.KeyboardSkinRegistry
 import com.kazumaproject.core.ui.cursor.CursorGuideOverlayRenderer
 import com.kazumaproject.core.ui.geometry.KeyboardGeometry
@@ -49,6 +52,7 @@ import com.kazumaproject.core.ui.font.KeyboardFontSnapshot
 import com.kazumaproject.core.data.popup.TfbiFlickStartPositionMode
 import com.kazumaproject.core.data.popup.FlickPopupViewStyleSet
 import com.kazumaproject.core.data.popup.PopupViewStyle
+import com.kazumaproject.core.ui.skin.AboveKeyFlickPopup
 import com.kazumaproject.core.data.popup.TfbiPopupPresentationMode
 import com.kazumaproject.core.domain.extensions.isDarkThemeOn
 import com.kazumaproject.core.domain.extensions.setBorder
@@ -70,8 +74,11 @@ import com.kazumaproject.custom_keyboard.controller.DoubleTapActionDispatcher
 import com.kazumaproject.custom_keyboard.controller.FlickLongPressInputController
 import com.kazumaproject.custom_keyboard.controller.StandardFlickInputController
 import com.kazumaproject.custom_keyboard.controller.TapTaskScheduler
+import com.kazumaproject.custom_keyboard.controller.QwertyKeyInputController
+import com.kazumaproject.custom_keyboard.data.QwertyKeyConfig
+import com.kazumaproject.custom_keyboard.data.QwertyKeyLayer
+import com.kazumaproject.core.data.popup.QwertyPopupViewStyleSet
 import com.kazumaproject.custom_keyboard.controller.TapLongPressInputController
-import com.kazumaproject.custom_keyboard.controller.TfbiHierarchicalFlickController
 import com.kazumaproject.custom_keyboard.controller.TfbiStickyFlickController
 import com.kazumaproject.custom_keyboard.data.CircularFlickDirection
 import com.kazumaproject.custom_keyboard.data.FlickAction
@@ -92,13 +99,13 @@ import com.kazumaproject.custom_keyboard.data.PETAL_TOGGLE_DIRECTIONS
 import com.kazumaproject.custom_keyboard.data.ResolvedSumireSpecialKeyAction
 import com.kazumaproject.custom_keyboard.data.SpacerItem
 import com.kazumaproject.custom_keyboard.data.SumireSpecialKeyDirection
-import com.kazumaproject.custom_keyboard.data.TfbiFlickNode
 import com.kazumaproject.custom_keyboard.data.applyTapOverrideDisplayForDynamicSumireSpecialKey
 import com.kazumaproject.custom_keyboard.data.buildSumireSpecialKeyDisplayActionMap
 import com.kazumaproject.custom_keyboard.data.buildEvenCircularRanges
 import com.kazumaproject.custom_keyboard.data.dispatchResolvedSumireSpecialKeyAction
 import com.kazumaproject.custom_keyboard.data.dispatchSumireSpecialKeyRuntimeAction
 import com.kazumaproject.custom_keyboard.data.effectiveDoubleTapBinding
+import com.kazumaproject.custom_keyboard.data.effectiveLongPressAction
 import com.kazumaproject.custom_keyboard.data.refreshSumireSpecialKeyTap
 import com.kazumaproject.custom_keyboard.data.toCircularFlickKeyMaps
 import com.kazumaproject.custom_keyboard.data.toLegacyFlickDirection
@@ -136,6 +143,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     interface OnKeyboardActionListener {
         fun onPress(action: KeyAction)
+        fun onResolvedText(text: String) { onAction(KeyAction.Text(text), false) }
         fun onAction(action: KeyAction, isFlick: Boolean)
         fun onActionLongPress(action: KeyAction)
         fun onActionUpAfterLongPress(action: KeyAction)
@@ -143,6 +151,9 @@ class FlickKeyboardView @JvmOverloads constructor(
         fun onFlickActionLongPress(action: KeyAction)
         fun onFlickActionUpAfterLongPress(action: KeyAction, isFlick: Boolean)
         fun onLongPressActionCanceled(action: KeyAction) {}
+
+        /** Whether a custom key should commit its default action on release after a hold. */
+        fun usesDefaultActionAfterLongPress(action: KeyAction): Boolean = false
         fun onToggleText(keyIdentity: String, values: List<String>) {
             values.firstOrNull()?.let { onAction(KeyAction.Text(it), false) }
         }
@@ -163,14 +174,42 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val independentTextPreviews = linkedMapOf<KeyData, FlickTextSelection>()
     private val independentLastCoordinates = mutableMapOf<Int, Pair<Float, Float>>()
 
+    private var builtInPopupMapOptions = com.kazumaproject.custom_keyboard.data.PopupMapInputOptions()
+    private var customPopupMapOptions = com.kazumaproject.custom_keyboard.data.PopupMapInputOptions()
+    private val popupMapOptions get() = if (layoutOrigin == KeyboardLayoutOrigin.BUILT_IN)
+        builtInPopupMapOptions else customPopupMapOptions
+
+    @JvmOverloads
+    fun setPopupMapOptions(
+        value: com.kazumaproject.custom_keyboard.data.PopupMapInputOptions,
+        origin: KeyboardLayoutOrigin? = null,
+    ) {
+        if (origin == null || origin == KeyboardLayoutOrigin.BUILT_IN) builtInPopupMapOptions = value
+        if (origin == null || origin == KeyboardLayoutOrigin.CUSTOM) customPopupMapOptions = value
+        if (origin == null || origin == layoutOrigin) popupMapControllers.forEach { it.setOptions(popupMapOptions) }
+    }
+    private val popupMapControllers = mutableListOf<com.kazumaproject.custom_keyboard.controller.PopupMapInputController>()
     private val flickControllers = mutableListOf<CustomAngleFlickController>()
     private val crossFlickControllers = mutableListOf<CrossFlickInputController>()
     private val centerGuideFlickControllers = mutableListOf<CenterGuideFlickInputController>()
     private val standardFlickControllers = mutableListOf<StandardFlickInputController>()
     private val tfbiControllers = mutableListOf<TfbiInputController>()
     private val flickLongPressControllers = mutableListOf<FlickLongPressInputController>()
+    private val qwertyControllers = mutableListOf<QwertyKeyInputController>()
+    private var showQwertyPreview = true
+    private var qwertyPopupStyle = QwertyPopupViewStyleSet(PopupViewStyle(100, 28f), PopupViewStyle(100, 28f))
+
+    fun setQwertyPopupSettings(showPreview: Boolean, style: QwertyPopupViewStyleSet) {
+        val normalized = QwertyPopupViewStyleSet(clampPopupStyle(style.keyPreview), clampPopupStyle(style.variation))
+        if (showQwertyPreview == showPreview && qwertyPopupStyle == normalized) return
+        cancelTrackedTouchState()
+        cancelInputControllers()
+        showQwertyPreview = showPreview
+        qwertyPopupStyle = normalized
+        restoreInputControllersIfNeeded()
+    }
+
     private val stickyTfbiControllers = mutableListOf<TfbiStickyFlickController>()
-    private val hierarchicalTfbiControllers = mutableListOf<TfbiHierarchicalFlickController>()
     private val tapLongPressControllers = mutableListOf<TapLongPressInputController>()
     private val doubleTapActionDispatcher = DoubleTapActionDispatcher(
         timeoutMillis = ViewConfiguration.getDoubleTapTimeout().toLong(),
@@ -184,6 +223,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         dispatch = { action -> listener?.onAction(action, false) }
     )
 
+    private val aboveKeyFlickPopup = AboveKeyFlickPopup { keyboardFontSnapshot }
     private var showFlickPopup = true
     private var showLongPressPopup = true
     private var popupWindowAnchorProvider: (() -> View?)? = null
@@ -491,6 +531,10 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val canonicalGuideLabels =
         IdentityHashMap<AutoSizeButton, AutoSizeButton.FlickGuideLabels>()
     private var currentLayout: KeyboardLayout? = null
+    private var layoutOrigin = KeyboardLayoutOrigin.CUSTOM
+
+    private fun isUnsupported(key: KeyData): Boolean =
+        key.keyType == null
 
     // Used only for the built-in Sumire layout. User-defined layouts keep the legacy path.
     private var geometry = KeyboardGeometry()
@@ -579,7 +623,6 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var customAngleAndRange: Map<CircularFlickDirection, Pair<Float, Float>> = emptyMap()
     private var circularViewScale: Float = 1.0f
     private var circularFlickDirectionCount: Int = 4
-    private var hierarchicalFlickModeSwitchAngleMargin: Double = 20.0
     private var visibleKeyLabels: Set<String>? = null
     private var borderWidth: Int = 1
     private var flickGuideEnabled: Boolean = false
@@ -643,9 +686,16 @@ class FlickKeyboardView @JvmOverloads constructor(
         sumireSpecialKeyInputMode = null
     }
 
-    fun setKeyPopupVisibility(showFlickPopup: Boolean, showLongPressPopup: Boolean) {
+    fun setKeyPopupVisibility(
+        showFlickPopup: Boolean,
+        showLongPressPopup: Boolean,
+        showFlickPopupAboveKey: Boolean = false,
+    ) {
+        val aboveKeyEnabled = showFlickPopup && showFlickPopupAboveKey
+        if (aboveKeyFlickPopup.isEnabled != aboveKeyEnabled) cancelTrackedTouchState()
         this.showFlickPopup = showFlickPopup
         this.showLongPressPopup = showLongPressPopup
+        aboveKeyFlickPopup.isEnabled = aboveKeyEnabled
     }
 
     fun setPopupWindowAnchorProvider(provider: (() -> View?)?) {
@@ -657,21 +707,18 @@ class FlickKeyboardView @JvmOverloads constructor(
         tfbiControllers.forEach { it.setPopupWindowAnchorProvider(provider) }
         flickLongPressControllers.forEach { it.setPopupWindowAnchorProvider(provider) }
         stickyTfbiControllers.forEach { it.setPopupWindowAnchorProvider(provider) }
-        hierarchicalTfbiControllers.forEach { it.setPopupWindowAnchorProvider(provider) }
     }
 
     fun setTfbiPopupPresentationMode(mode: TfbiPopupPresentationMode) {
         tfbiPopupPresentationMode = mode
         tfbiControllers.forEach { it.setPopupPresentationMode(mode) }
         stickyTfbiControllers.forEach { it.setPopupPresentationMode(mode) }
-        hierarchicalTfbiControllers.forEach { it.setPopupPresentationMode(mode) }
     }
 
     fun setTfbiFlickStartPositionMode(mode: TfbiFlickStartPositionMode) {
         tfbiFlickStartPositionMode = mode
         tfbiControllers.forEach { it.setTfbiFlickStartPositionMode(mode) }
         stickyTfbiControllers.forEach { it.setTfbiFlickStartPositionMode(mode) }
-        hierarchicalTfbiControllers.forEach { it.setTfbiFlickStartPositionMode(mode) }
     }
 
     fun applyPopupViewStyleSet(styleSet: FlickPopupViewStyleSet) {
@@ -698,7 +745,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         tfbiControllers.forEach { it.applyPopupViewStyle(popupViewStyleSet.tfbi) }
         flickLongPressControllers.forEach { it.applyPopupViewStyle(popupViewStyleSet.tfbi) }
         stickyTfbiControllers.forEach { it.applyPopupViewStyle(popupViewStyleSet.tfbi) }
-        hierarchicalTfbiControllers.forEach { it.applyPopupViewStyle(popupViewStyleSet.tfbi) }
+        popupMapControllers.forEach(::applyFreeFlickPopupStyle)
         restoreInputControllersIfNeeded()
     }
 
@@ -822,6 +869,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     fun setCursorMode(enabled: Boolean) {
         val wasCursorMode = this.isCursorMode
         updateCursorMode(enabled)
+        if (enabled) motionTargets.values.forEach(::cancelAssignedLongPress)
         if (enabled && independentMultiTouchForCurrentGesture) {
             val ownerView = dynamicKeyMap.values.firstOrNull { it.keyData == longPressOwnerKeyData }?.view
             val owner = motionTargets.entries.firstOrNull { it.value.view === ownerView } ?: motionTargets.entries.firstOrNull()
@@ -831,8 +879,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 motionTargets.toList().filter { target -> target.first != it.key }.forEach { (id, target) ->
                     motionTargets.remove(id)
                     val time = pointerDownTime.remove(id) ?: SystemClock.uptimeMillis()
-                    val cancel = MotionEvent.obtain(time, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
-                    try { target.view.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
+                    cancelPointerTarget(target, time)
                     target.view.isPressed = false
                     independentLastCoordinates.remove(id)
                 }
@@ -873,30 +920,6 @@ class FlickKeyboardView @JvmOverloads constructor(
         circularFlickDirectionCount = directionCount.coerceIn(4, 7)
     }
 
-    private var twoStepFlickMaxAngleDifference: Double = 70.0
-
-    fun setTwoStepFlickMaxAngleDifference(maxAngle: Double) {
-        twoStepFlickMaxAngleDifference = maxAngle.coerceIn(15.0, 70.0)
-        tfbiControllers.forEach {
-            it.setMaxAngleDifference(twoStepFlickMaxAngleDifference)
-        }
-    }
-
-    private var hierarchicalFlickStageThresholdMultiplier: Float = 1.0f
-
-    fun setHierarchicalFlickStageThresholdMultiplier(multiplier: Float) {
-        hierarchicalFlickStageThresholdMultiplier = multiplier.coerceIn(1.0f, 3.0f)
-        hierarchicalTfbiControllers.forEach {
-            it.setStageFlickThresholdMultiplier(hierarchicalFlickStageThresholdMultiplier)
-        }
-    }
-
-    fun setHierarchicalFlickModeSwitchAngleMargin(margin: Double) {
-        hierarchicalFlickModeSwitchAngleMargin = margin.coerceIn(0.0, 34.0)
-        hierarchicalTfbiControllers.forEach {
-            it.setModeSwitchAngleMargin(hierarchicalFlickModeSwitchAngleMargin)
-        }
-    }
 
     fun setVisibleKeyLabels(labels: Set<String>?) {
         visibleKeyLabels = labels
@@ -955,9 +978,20 @@ class FlickKeyboardView @JvmOverloads constructor(
             keyboardRenderRevision += 1
         }
 
+        popupMapControllers.forEach(::applyFreeFlickPopupStyle)
         if (liquidGlassEnable) {
             this.setBackgroundColor(ColorUtils.setAlphaComponent(customBgColor, 0))
         }
+    }
+
+    private fun applyFreeFlickPopupStyle(controller: com.kazumaproject.custom_keyboard.controller.PopupMapInputController) {
+        val style = popupViewStyleSet.tfbi
+        controller.applyPopupViewStyle(
+            style.copy(skinId = keyboardSkinId,
+                backgroundColor = style.backgroundColor ?: customKeyColor.takeIf { themeMode == "custom" },
+                textColor = style.textColor ?: customKeyTextColor.takeIf { themeMode == "custom" }),
+            customSpecialKeyColor.takeIf { themeMode == "custom" },
+            customBorderColor.takeIf { themeMode == "custom" && customBorderEnable })
     }
 
     private fun manipulateColor(color: Int, factor: Float): Int {
@@ -1023,7 +1057,18 @@ class FlickKeyboardView @JvmOverloads constructor(
     /** Nearest-key input is opt-in; omitting the mode restores legacy bounds-only behavior. */
     @JvmOverloads
     @SuppressLint("ClickableViewAccessibility")
-    fun setKeyboard(layout: KeyboardLayout, hitTestMode: KeyHitTestMode = KeyHitTestMode.KEY_BOUNDS) {
+    fun setKeyboard(
+        layout: KeyboardLayout,
+        hitTestMode: KeyHitTestMode = KeyHitTestMode.KEY_BOUNDS,
+        origin: KeyboardLayoutOrigin = KeyboardLayoutOrigin.CUSTOM
+    ) {
+        if (layoutOrigin != origin) {
+            cancelTrackedTouchState()
+            doubleTapActionDispatcher.cancel()
+            layoutOrigin = origin
+            popupMapControllers.forEach { it.setOptions(popupMapOptions) }
+            keyboardRenderRevision += 1
+        }
         setKeyHitTestMode(hitTestMode)
         setKeyboard(layout, forceRebuild = false)
     }
@@ -1107,7 +1152,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     private fun addKeyItem(item: KeyItem) {
-        val keyData = item.keyData
+        val keyData = KeyIconResolver.withMixedFlickTapIcon(item.keyData, currentLayout)
         val index = childCount
         val keyView = createKeyView(keyData)
         keyView.layoutParams = createLayoutParams(item.placement, keyData)
@@ -1124,6 +1169,20 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     private fun applyVisibleKeyFilter(keyView: View, keyData: KeyData) {
+        if(keySelection!=null) {
+            keyView.visibility=View.VISIBLE
+            keyView.isEnabled=keyData.label in selectableLabels
+            keyView.alpha=if(keyView.isEnabled) 1f else .4f
+            return
+        }
+        if (isUnsupported(keyData)) {
+            keyView.visibility = if (visibleKeyLabels?.contains(keyData.label) != false) View.VISIBLE else View.INVISIBLE
+            keyView.isEnabled = false
+            keyView.alpha = 0.4f
+            keyView.contentDescription = "${keyData.label}: ${context.getString(com.kazumaproject.core.R.string.custom_key_unsupported)}"
+            return
+        }
+        keyView.alpha = 1f
         val labels = visibleKeyLabels ?: run {
             keyView.visibility = View.VISIBLE
             keyView.isEnabled = true
@@ -1242,9 +1301,10 @@ class FlickKeyboardView @JvmOverloads constructor(
             KeyboardFontGlyphDrawable.setImageResource(button, icon, keyboardFontSnapshot)
         }
         applyImageButtonTint(button, info.keyData)
+        val label = KeyIconResolver.resolvedLabelForRendering(info.keyData, context)
         button.contentDescription = if (locked) context.getString(
-            com.kazumaproject.custom_keyboard.R.string.modifier_locked, info.keyData.label
-        ) else info.keyData.label
+            com.kazumaproject.custom_keyboard.R.string.modifier_locked, label
+        ) else label
         updateImageButtonMatrix(button, info.keyData)
     }
 
@@ -1283,6 +1343,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         val button = info.view as? AutoSizeButton ?: return
         val guideLabels = canonicalGuideLabels[button]
         updateKeyVisuals(button, info.keyData)
+        applyVisibleKeyFilter(button, info.keyData)
         if (guideLabels != null) {
             applyDisplayedGuideLabels(button, info.keyData, guideLabels)
         }
@@ -1297,7 +1358,6 @@ class FlickKeyboardView @JvmOverloads constructor(
         tfbiControllers.forEach { it.setInputTextTransform(transform) }
         flickLongPressControllers.forEach { it.setInputTextTransform(transform) }
         stickyTfbiControllers.forEach { it.setInputTextTransform(transform) }
-        hierarchicalTfbiControllers.forEach { it.setInputTextTransform(transform) }
     }
 
     private fun transformInputTextForDisplay(text: String): String =
@@ -1305,12 +1365,16 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun shouldTransformMainLabel(keyData: KeyData): Boolean {
         if (keyData.action is KeyAction.Text) return true
-        return !keyData.isSpecialKey && keyData.keyType != KeyType.NORMAL
+        return !keyData.isSpecialKey &&
+            keyData.keyType != KeyType.NORMAL &&
+            keyData.keyType != KeyType.MIXED_FLICK
     }
 
     /** Standard mode labels use the same text sizing as other special keys. */
     private fun modeSwitchLabelForDisplay(keyData: KeyData): String? {
-        if (!KeyIconResolver.hasIcon(keyData) || KeyIconResolver.hasIconOverride(keyData)) {
+        if (keyData.keyType == KeyType.MIXED_FLICK ||
+            !KeyIconResolver.hasIcon(keyData) || KeyIconResolver.hasIconOverride(keyData)
+        ) {
             return null
         }
         return when (keyData.drawableResId) {
@@ -1325,8 +1389,11 @@ class FlickKeyboardView @JvmOverloads constructor(
         KeyIconResolver.hasIcon(keyData) && modeSwitchLabelForDisplay(keyData) == null
 
     private fun keyLabelForDisplay(keyData: KeyData): String {
+        if (keyData.keyType == KeyType.QWERTY) {
+            return keyData.qwertyConfig?.layer(keyCharacterCase)?.displayLabel ?: keyData.label
+        }
         modeSwitchLabelForDisplay(keyData)?.let { return it }
-        val canonicalLabel = KeyIconResolver.resolvedLabelForRendering(keyData)
+        val canonicalLabel = KeyIconResolver.resolvedLabelForRendering(keyData, context)
         return if (shouldTransformMainLabel(keyData)) {
             transformInputTextForDisplay(canonicalLabel)
         } else {
@@ -1461,12 +1528,10 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     private fun applyImageButtonTint(button: AppCompatImageButton, keyData: KeyData) {
-        if (
-            themeMode == "custom" &&
-            keyData.isSpecialKey &&
-            KeyIconResolver.shouldTintIcon(keyData)
-        ) {
-            button.setColorFilter(resolveKeyVisualPalette(keyData).textColor)
+        val usesThemeTextColor = keyData.keyType == KeyType.MIXED_FLICK ||
+            (themeMode == "custom" && keyData.isSpecialKey)
+        if (usesThemeTextColor && KeyIconResolver.shouldTintIcon(keyData)) {
+            button.setColorFilter(getGuideTextColor(keyData))
         } else {
             button.clearColorFilter()
         }
@@ -1712,20 +1777,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         )
     }
 
-    private fun applyHierarchicalGuideLabels(
-        button: AutoSizeButton,
-        keyData: KeyData,
-        rootMap: Map<TfbiFlickDirection, TfbiFlickNode>
-    ) {
-        applyResolvedGuideLabels(
-            button,
-            keyData,
-            FlickGuideLabelMapper.buildHierarchicalGuideLabels(
-                rootMap,
-                flickGuideMaxCodePoints
-            )
-        )
-    }
+
 
     private fun applyResolvedGuideLabels(
         button: AutoSizeButton,
@@ -1734,7 +1786,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     ) {
         val singleCharacterLabel = isSingleGuideCharacter(keyData.label)
         val eligibleMultiCharacterLabel =
-            flickGuideAllowsMultiCharacterLabels && !keyData.isSpecialKey
+            (flickGuideAllowsMultiCharacterLabels || keyData.popupMapConfig != null) && !keyData.isSpecialKey
         if (
             !flickGuideEnabled ||
             (!singleCharacterLabel && !eligibleMultiCharacterLabel) ||
@@ -1799,12 +1851,12 @@ class FlickKeyboardView @JvmOverloads constructor(
         val commonCornerRadius = dpToPx(8).toFloat()
         val visualPalette = resolveKeyVisualPalette(keyData)
 
-        val keyView: View = if (shouldRenderKeyAsImage(keyData)) {
+        val keyView: View = if (shouldRenderKeyAsImage(keyData) && !isUnsupported(keyData)) {
             AppCompatImageButton(context).apply {
                 isFocusable = false
                 elevation = 0f
                 KeyIconResolver.setImage(this, keyData)
-                contentDescription = keyData.label
+                contentDescription = KeyIconResolver.resolvedLabelForRendering(keyData, context)
                 scaleType = android.widget.ImageView.ScaleType.MATRIX
 
                 applyImageButtonSizing(this, keyData)
@@ -1976,16 +2028,106 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         val stateList = android.graphics.drawable.StateListDrawable()
         stateList.addState(intArrayOf(android.R.attr.state_pressed), pressedLayer)
-        stateList.addState(intArrayOf(), idleLayer)
+        stateList.addState(intArrayOf(), KeyFaceDrawable(idleLayer))
 
         return stateList
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun attachKeyBehavior(keyView: View, keyData: KeyData): Any? {
-        val layout = currentLayout ?: return null
+    private var keySelection: ((String) -> Unit)? = null
+    private var selectableLabels: Set<String> = emptySet()
+    private var selectedLabel: String? = null
+    private var selectionTarget: View? = null
 
+    /** An editor surface: keys can be selected but no input controller is attached. */
+    fun setKeySelectionMode(labels: Set<String>, onSelect: (String) -> Unit) {
+        cancelTrackedTouchState()
+        cancelInputControllers()
+        selectableLabels = labels; keySelection = onSelect
+        keyInfos.forEach { attachKeyBehavior(it.view,it.keyData); applyVisibleKeyFilter(it.view,it.keyData) }
+    }
+    fun selectPreviewKey(label: String) {
+        selectedLabel = label
+        keyInfos.forEach { info ->
+            info.view.isSelected = info.keyData.label == label
+            info.view.isPressed = info.view.isSelected
+        }
+    }
+    private fun handleSelectionTouch(event: MotionEvent): Boolean {
+        when(event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> selectionTarget=findTargetView(event.rawX,event.rawY)?.view
+            MotionEvent.ACTION_UP -> {
+                val target=selectionTarget
+                selectionTarget=null
+                if(target!=null && findTargetView(event.rawX,event.rawY)?.view===target) target.performClick()
+                selectedLabel?.let(::selectPreviewKey)
+            }
+            MotionEvent.ACTION_CANCEL -> {selectionTarget=null;selectedLabel?.let(::selectPreviewKey)}
+        }
+        return true
+    }
+
+    private fun attachKeyBehavior(keyView: View, keyData: KeyData): Any? {
+        val popupConfig = keyData.popupMapConfig
+        if (flickGuideEnabled && keyView is AutoSizeButton && popupConfig != null && !isUnsupported(keyData)) {
+            popupConfig.map(popupConfig.startMapId)?.let { startMap ->
+                applyResolvedGuideLabels(
+                    keyView,
+                    keyData,
+                    FlickGuideLabelMapper.buildFreeFlickRootGuideLabels(startMap, flickGuideMaxCodePoints)
+                )
+            }
+        }
+        keySelection?.let { select ->
+            keyView.setOnTouchListener(null)
+            keyView.setOnClickListener { if(keyData.label in selectableLabels) select(keyData.label) }
+            keyView.isSelected=keyData.label==selectedLabel
+            keyView.isPressed=keyView.isSelected
+            return null
+        }
+        if (isUnsupported(keyData)) return null
+        val layout = currentLayout ?: return null
+        val aboveKeyPreview = aboveKeyFlickPopup.takeIf {
+            layoutOrigin == KeyboardLayoutOrigin.BUILT_IN && !keyData.isSpecialKey
+        }
+
+        popupConfig?.let { config ->
+            return com.kazumaproject.custom_keyboard.controller.PopupMapInputController(
+                config = config,
+                windowAnchor = { popupWindowAnchorProvider?.invoke() },
+                transform = ::transformInputTextForDisplay,
+                onPress = { notifyTextPress(keyData, it) },
+                onSelection = { text, flick -> updateTextPreview(keyData, text, flick) },
+                onCommit = { text, flick -> dispatchCommittedKeyAction(keyData, KeyAction.Text(text), flick) },
+                onCancel = { cancelTextPreview(keyData) },
+                options = popupMapOptions,
+                gestureConfigSource = gestureSessionConfigSource
+            ).also { applyFreeFlickPopupStyle(it); it.attach(keyView); popupMapControllers.add(it) }
+        }
         when (keyData.keyType) {
+            KeyType.QWERTY -> {
+                val config = keyData.qwertyConfig ?: QwertyKeyConfig(QwertyKeyLayer(
+                    output = (keyData.action as? KeyAction.Text)?.text ?: keyData.label,
+                    label = keyData.label
+                ))
+                return QwertyKeyInputController(
+                    gestureSessionConfigSource,
+                    layerProvider = { config.layer(keyCharacterCase) },
+                    styleProvider = { qwertyPopupStyle },
+                    fontProvider = { keyboardFontSnapshot },
+                    showPreview = { showQwertyPreview },
+                    windowAnchorProvider = { popupWindowAnchorProvider?.invoke() },
+                    onPress = {
+                        cancelTextPreview()
+                        listener?.onPress(KeyAction.Text(it))
+                    },
+                    onCommit = {
+                        cancelTextPreview()
+                        doubleTapActionDispatcher.interrupt()
+                        listener?.onResolvedText(it)
+                    }
+                ).also { it.attach(keyView); qwertyControllers.add(it) }
+            }
             KeyType.CIRCULAR_FLICK -> {
                 val circularKeyMapsList =
                     keyData.keyId?.let { layout.circularFlickKeyMaps[it] }
@@ -2000,6 +2142,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         context = context,
                         gestureConfigSource = gestureSessionConfigSource
                     ).apply {
+                        aboveKeyPopup = aboveKeyPreview
                         setPopupWindowAnchorProvider(popupWindowAnchorProvider)
                         setInputTextTransform(::transformInputTextForDisplay)
                         val secondaryColor =
@@ -2168,10 +2311,14 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
             }
 
-            KeyType.CROSS_FLICK -> {
-                val rawFlickActionMap =
+            KeyType.CROSS_FLICK, KeyType.MIXED_FLICK -> {
+                val isMixedFlick = keyData.keyType == KeyType.MIXED_FLICK
+                val rawFlickActionMap = if (isMixedFlick) {
+                    layout.flickKeyMaps[keyData.keyId ?: keyData.label]?.firstOrNull()
+                } else {
                     keyData.keyId?.let { layout.flickKeyMaps[it] }?.firstOrNull()
                         ?: layout.flickKeyMaps[keyData.label]?.firstOrNull()
+                }
                 // Sumire 特殊キーで keyId alias を引いた場合、layout 構築時の static な
                 // TAP entry が残っている可能性がある。dynamicStates の影響で
                 // keyData.action / label / drawableResId は updateDynamicKey で更新されるので、
@@ -2200,6 +2347,11 @@ class FlickKeyboardView @JvmOverloads constructor(
                             }
 
                             override fun onPress(action: KeyAction, direction: FlickDirection) {
+                                if (isMixedFlick) {
+                                    if (action is KeyAction.Text) notifyTextPress(keyData, action.text)
+                                    else this@FlickKeyboardView.listener?.onPress(action)
+                                    return
+                                }
                                 when (
                                     val resolved = resolveSumireSpecialKeyOverride(
                                         keyData,
@@ -2242,6 +2394,11 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 isFlick: Boolean,
                                 direction: FlickDirection
                             ) {
+                                if (isMixedFlick) {
+                                    if (fallbackAction != null) dispatchCommittedKeyAction(keyData, fallbackAction, isFlick)
+                                    else cancelTextPreview(keyData)
+                                    return
+                                }
                                 dispatchSumireSpecialKeyRuntimeAction(
                                     keyData = keyData,
                                     flickDirection = direction,
@@ -2258,13 +2415,30 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 }
                             }
 
+                            override fun onTextSelectionChanged(text: String?, isFlick: Boolean) {
+                                if (!isMixedFlick) return
+                                val action = text?.takeIf(String::isNotEmpty)?.let { KeyAction.Text(it) }
+                                if (action != null && canPreviewText(keyData, action) &&
+                                    previewKeyData != keyData && !independentTextPreviews.containsKey(keyData)
+                                ) {
+                                    beginTextPreview(keyData, FlickTextSelection(action.text, isFlick))
+                                } else {
+                                    updateTextPreview(keyData, text, isFlick)
+                                }
+                            }
+
+                            override fun onCanceled() {
+                                if (isMixedFlick) cancelTextPreview(keyData)
+                            }
+
                             override fun onFlickLongPress(action: KeyAction) {
                                 val targetAction = resolveSumireSpecialKeyLongPressAction(keyData) ?: action
-                                if (targetAction !is KeyAction.Text && targetAction !is KeyAction.DoNothing) {
-                                    doubleTapActionDispatcher.interrupt()
-                                    longPressOwnerKeyData = keyData
-                                    this@FlickKeyboardView.listener?.onFlickActionLongPress(targetAction)
-                                }
+                                if (targetAction is KeyAction.Text || targetAction == KeyAction.DoNothing) return
+                                if (isMixedFlick) cancelTextPreview(keyData)
+                                doubleTapActionDispatcher.interrupt()
+                                if (usesDefaultActionAfterLongPress(targetAction)) return
+                                longPressOwnerKeyData = keyData
+                                this@FlickKeyboardView.listener?.onFlickActionLongPress(targetAction)
                             }
 
                             override fun onFlickUpAfterLongPress(
@@ -2272,12 +2446,28 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 isFlick: Boolean
                             ) {
                                 val targetAction = resolveSumireSpecialKeyLongPressAction(keyData) ?: action
-                                if (targetAction !is KeyAction.Text && targetAction !is KeyAction.DoNothing) {
-                                    doubleTapActionDispatcher.interrupt()
-                                    this@FlickKeyboardView.listener?.onFlickActionUpAfterLongPress(
-                                        targetAction, isFlick = isFlick
-                                    )
+                                if (isMixedFlick) {
+                                    when (targetAction) {
+                                        is KeyAction.Text -> {
+                                            dispatchCommittedKeyAction(keyData, targetAction, isFlick, isLongPress = true)
+                                            return
+                                        }
+                                        KeyAction.Cancel, KeyAction.DoNothing -> {
+                                            cancelTextPreview(keyData)
+                                            return
+                                        }
+                                        else -> Unit
+                                    }
                                 }
+                                if (targetAction is KeyAction.Text || targetAction == KeyAction.DoNothing) return
+                                if (usesDefaultActionAfterLongPress(targetAction)) {
+                                    dispatchNonTapAction(targetAction, isFlick)
+                                    return
+                                }
+                                doubleTapActionDispatcher.interrupt()
+                                this@FlickKeyboardView.listener?.onFlickActionUpAfterLongPress(
+                                    targetAction, isFlick
+                                )
                             }
 
                             override fun onFlickLongPressCanceled(
@@ -2285,7 +2475,10 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 direction: FlickDirection
                             ) {
                                 val targetAction = resolveSumireSpecialKeyLongPressAction(keyData) ?: action
-                                if (targetAction !is KeyAction.Text && targetAction !is KeyAction.DoNothing) {
+                                if (targetAction !is KeyAction.Text &&
+                                    targetAction != KeyAction.DoNothing &&
+                                    !usesDefaultActionAfterLongPress(targetAction)
+                                ) {
                                     this@FlickKeyboardView.listener?.onLongPressActionCanceled(
                                         targetAction
                                     )
@@ -2293,7 +2486,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                             }
                         }
 
-                        attach(keyView, displayFlickActionMap)
+                        attach(keyView, displayFlickActionMap, previewText = isMixedFlick)
                     }
 
                     when (themeMode) {
@@ -2429,6 +2622,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         context = context,
                         gestureConfigSource = gestureSessionConfigSource
                     ).apply {
+                        aboveKeyPopup = aboveKeyPreview
                         setConcurrentSkinGuidesProvider { independentMultiTouchForCurrentGesture }
                         setPopupWindowAnchorProvider(popupWindowAnchorProvider)
                         setInputTextTransform(::transformInputTextForDisplay)
@@ -2542,6 +2736,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         context = context,
                         gestureConfigSource = gestureSessionConfigSource
                     ).apply {
+                        aboveKeyPopup = aboveKeyPreview
                         setPopupOverlayHostProvider(popupWindowAnchorProvider)
                         setInputTextTransform(::transformInputTextForDisplay)
                         applyPopupViewStyleSet(
@@ -2712,6 +2907,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         context = context,
                         gestureConfigSource = gestureSessionConfigSource
                     ).apply {
+                        aboveKeyPopup = aboveKeyPreview
                         setPopupWindowAnchorProvider(popupWindowAnchorProvider)
                         setInputTextTransform(::transformInputTextForDisplay)
                         applyPopupViewStyle(popupViewStyleSet.tfbi)
@@ -2819,28 +3015,34 @@ class FlickKeyboardView @JvmOverloads constructor(
 
                                 override fun onLongPress() {
                                     doubleTapActionDispatcher.interrupt()
+                                    val action = currentAction()
+                                    if (usesDefaultActionAfterLongPress(action)) return
                                     longPressOwnerKeyData = keyData
-                                    val action = resolveSumireSpecialKeyLongPressAction(keyData)
-                                        ?: currentAction()
-                                    if (action !is KeyAction.DoNothing) {
-                                        this@FlickKeyboardView.listener?.onActionLongPress(action)
+                                    val longPressAction = resolveSumireSpecialKeyLongPressAction(keyData) ?: action
+                                    if (longPressAction !is KeyAction.DoNothing) {
+                                        this@FlickKeyboardView.listener?.onActionLongPress(longPressAction)
                                     }
                                 }
 
-                                override fun onUpAfterLongPress() {
+                                override fun onUpAfterLongPress(tapCanceled: Boolean) {
+                                    val action = currentAction()
+                                    if (usesDefaultActionAfterLongPress(action)) {
+                                        if (!tapCanceled) dispatchNonTapAction(action, isFlick = false)
+                                        return
+                                    }
                                     doubleTapActionDispatcher.interrupt()
-                                    val action = resolveSumireSpecialKeyLongPressAction(keyData)
-                                        ?: currentAction()
-                                    if (action !is KeyAction.DoNothing) {
-                                        this@FlickKeyboardView.listener?.onActionUpAfterLongPress(action)
+                                    val longPressAction = resolveSumireSpecialKeyLongPressAction(keyData) ?: action
+                                    if (longPressAction !is KeyAction.DoNothing) {
+                                        this@FlickKeyboardView.listener?.onActionUpAfterLongPress(longPressAction)
                                     }
                                 }
 
                                 override fun onLongPressCanceled() {
-                                    val action = resolveSumireSpecialKeyLongPressAction(keyData)
-                                        ?: currentAction()
-                                    if (action !is KeyAction.DoNothing) {
-                                        this@FlickKeyboardView.listener?.onLongPressActionCanceled(action)
+                                    val action = currentAction()
+                                    if (usesDefaultActionAfterLongPress(action)) return
+                                    val longPressAction = resolveSumireSpecialKeyLongPressAction(keyData) ?: action
+                                    if (longPressAction !is KeyAction.DoNothing) {
+                                        this@FlickKeyboardView.listener?.onLongPressActionCanceled(longPressAction)
                                     }
                                 }
                             }
@@ -2867,7 +3069,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         context = context,
                         gestureConfigSource = gestureSessionConfigSource
                     ).apply {
-                        setMaxAngleDifference(twoStepFlickMaxAngleDifference)
+                        aboveKeyPopup = aboveKeyPreview
                         setPopupWindowAnchorProvider(popupWindowAnchorProvider)
                         setPopupPresentationMode(tfbiPopupPresentationMode)
                         setTfbiFlickStartPositionMode(tfbiFlickStartPositionMode)
@@ -3093,106 +3295,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
             }
 
-            KeyType.HIERARCHICAL_FLICK -> {
-                val statefulNode = layout.hierarchicalFlickMaps[keyData.keyId]
-                    ?: layout.hierarchicalFlickMaps[keyData.label]
-
-                if (statefulNode != null) {
-                    if (keyView is AutoSizeButton) {
-                        applyHierarchicalGuideLabels(keyView, keyData, statefulNode.normalMap)
-                    }
-
-                    Log.d(
-                        "AttachBehavior",
-                        "-> Attaching TfbiHierarchicalFlickController for ${keyData.label}"
-                    )
-
-                    val controller = TfbiHierarchicalFlickController(
-                        context = context,
-                        gestureConfigSource = gestureSessionConfigSource
-                    ).apply {
-                        setPopupWindowAnchorProvider(popupWindowAnchorProvider)
-                        setPopupPresentationMode(tfbiPopupPresentationMode)
-                        setTfbiFlickStartPositionMode(tfbiFlickStartPositionMode)
-                        setInputTextTransform(::transformInputTextForDisplay)
-                        setModeSwitchAngleMargin(hierarchicalFlickModeSwitchAngleMargin)
-                        setStageFlickThresholdMultiplier(hierarchicalFlickStageThresholdMultiplier)
-                        applyPopupViewStyle(popupViewStyleSet.tfbi)
-                        this.listener = object : TfbiHierarchicalFlickController.TfbiListener {
-                            override fun onPress(character: String) {
-                                notifyTextPress(keyData, character)
-                            }
-
-                            override fun onFlick(character: String) {
-                                Log.d(
-                                    "FlickKeyboardView KeyType.HIERARCHICAL_FLICK",
-                                    "Char: $character"
-                                )
-                                if (character.isNotEmpty()) {
-                                    dispatchCommittedKeyAction(
-                                        keyData,
-                                        KeyAction.Text(character),
-                                        isFlick = true
-                                    )
-                                }
-                            }
-
-                            override fun onSelectionChanged(
-                                character: String?,
-                                isFlick: Boolean
-                            ) = updateTextPreview(keyData, character, isFlick)
-
-                            override fun onCanceled() = cancelTextPreview(keyData)
-
-                            override fun onModeChanged(
-                                newLabel: String,
-                                activeRootMap: Map<TfbiFlickDirection, TfbiFlickNode>
-                            ) {
-                                Log.d(
-                                    "FlickKeyboardView",
-                                    "onModeChanged: keyId=${keyData.keyId}, newLabel=$newLabel"
-                                )
-
-                                keyData.keyId?.let { id ->
-                                    dynamicKeyMap[id]?.let { info ->
-                                        info.keyData = info.keyData.copy(label = newLabel)
-                                    }
-                                }
-
-                                val newVisualKeyData = keyData.copy(label = newLabel)
-                                updateKeyVisuals(keyView, newVisualKeyData)
-                                if (keyView is AutoSizeButton) {
-                                    applyHierarchicalGuideLabels(
-                                        keyView,
-                                        newVisualKeyData,
-                                        activeRootMap
-                                    )
-                                }
-                            }
-                        }
-
-                        attach(keyView, statefulNode)
-                    }
-
-                    when (themeMode) {
-                        "custom" -> {
-                            controller.setPopupColors(
-                                backgroundColor = customSpecialKeyColor,
-                                highlightedColor = manipulateColor(customSpecialKeyColor, 1.2f),
-                                textColor = customSpecialKeyTextColor
-                            )
-                        }
-                    }
-
-                    hierarchicalTfbiControllers.add(controller)
-                    return controller
-                } else {
-                    Log.e(
-                        "AttachBehavior",
-                        "-> FAILED HIERARCHICAL_FLICK: statefulNode is NULL for key '${keyData.label}'"
-                    )
-                }
-            }
+            KeyType.FREE_FLICK -> return null
         }
 
         return null
@@ -3239,6 +3342,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         isFlick: Boolean,
         isLongPress: Boolean = false,
     ) {
+        if (isUnsupported(keyData)) return
         val dispatch = dispatch@{
             val toggleValues = if (
                 !isFlick &&
@@ -3297,6 +3401,10 @@ class FlickKeyboardView @JvmOverloads constructor(
         dispatchNonTapActionWithoutPreviewCancel(action, isFlick)
     }
 
+    private fun usesDefaultActionAfterLongPress(action: KeyAction): Boolean =
+        layoutOrigin == KeyboardLayoutOrigin.CUSTOM &&
+            listener?.usesDefaultActionAfterLongPress(action) == true
+
     private fun dispatchNonTapActionWithoutPreviewCancel(action: KeyAction, isFlick: Boolean) {
         doubleTapActionDispatcher.interrupt()
         when (action) {
@@ -3334,13 +3442,16 @@ class FlickKeyboardView @JvmOverloads constructor(
         val action = KeyAction.Text(character)
         if (character.isNotEmpty()) listener?.onPress(action)
         if (character.isNotEmpty() && canPreviewText(keyData, action)) {
-            previewKeyData = keyData
-            val selection = FlickTextSelection(character, false)
-            if (independentMultiTouchForCurrentGesture) independentTextPreviews[keyData] = selection
-            flickTextPreviewEmitter.begin(selection)
+            beginTextPreview(keyData, FlickTextSelection(character, false))
         } else {
             cancelTextPreview()
         }
+    }
+
+    private fun beginTextPreview(keyData: KeyData, selection: FlickTextSelection) {
+        previewKeyData = keyData
+        if (independentMultiTouchForCurrentGesture) independentTextPreviews[keyData] = selection
+        flickTextPreviewEmitter.begin(selection)
     }
 
     private fun updateTextPreview(keyData: KeyData, character: String?, isFlick: Boolean) {
@@ -3382,6 +3493,10 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun detachKeyBehavior(controller: Any?) {
         when (controller) {
+            is com.kazumaproject.custom_keyboard.controller.PopupMapInputController -> {
+                controller.cancel()
+                popupMapControllers.remove(controller)
+            }
             is CustomAngleFlickController -> {
                 controller.cancel()
                 flickControllers.remove(controller)
@@ -3417,11 +3532,12 @@ class FlickKeyboardView @JvmOverloads constructor(
                 stickyTfbiControllers.remove(controller)
             }
 
-            is TfbiHierarchicalFlickController -> {
-                controller.cancel()
-                hierarchicalTfbiControllers.remove(controller)
-            }
 
+
+            is QwertyKeyInputController -> {
+                controller.cancel()
+                qwertyControllers.remove(controller)
+            }
             is TapLongPressInputController -> {
                 controller.cancel()
                 tapLongPressControllers.remove(controller)
@@ -3468,8 +3584,25 @@ class FlickKeyboardView @JvmOverloads constructor(
         val ownerScaleY: Float = 1f,
         val keyLeft: Int = 0,
         val keyTop: Int = 0,
-    )
+    ) {
+        var pendingLongPress: PendingLongPress? = null
+    }
 
+    private class PendingLongPress(
+        val displayX: Float,
+        val displayY: Float,
+        val config: GestureSessionConfig,
+        val task: Runnable,
+    ) {
+        fun movedTo(x: Float, y: Float): Boolean = FlickGestureMath.isThresholdCrossed(
+            deltaX = x - displayX,
+            deltaY = y - displayY,
+            thresholdPx = config.flickThresholdPx,
+            thresholdShape = config.flickThresholdShape
+        )
+    }
+
+    private val longPressHandler = HandlerCompat.createAsync(Looper.getMainLooper())
     private val motionTargets = mutableMapOf<Int, MotionTarget>()
     private val pointerDownTime = mutableMapOf<Int, Long>()
     private val TAG = "FlickKeyboardViewTouch"
@@ -3489,6 +3622,8 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun cancelInputControllers() {
         controllerRebindPending = true
+        popupMapControllers.forEach { it.cancel() }
+        popupMapControllers.clear()
         flickControllers.forEach { it.cancel() }
         flickControllers.clear()
         crossFlickControllers.forEach { it.cancel() }
@@ -3501,10 +3636,10 @@ class FlickKeyboardView @JvmOverloads constructor(
         tfbiControllers.clear()
         flickLongPressControllers.forEach { it.cancel() }
         flickLongPressControllers.clear()
+        qwertyControllers.forEach { it.cancel() }
+        qwertyControllers.clear()
         stickyTfbiControllers.forEach { it.cancel() }
         stickyTfbiControllers.clear()
-        hierarchicalTfbiControllers.forEach { it.cancel() }
-        hierarchicalTfbiControllers.clear()
         tapLongPressControllers.forEach { it.cancel() }
         tapLongPressControllers.clear()
         keyInfos.forEach { it.controller = null }
@@ -3545,13 +3680,13 @@ class FlickKeyboardView @JvmOverloads constructor(
         centerGuideFlickControllers.forEach { runCatching { it.dismiss() } }
         tfbiControllers.forEach { runCatching { it.dismiss() } }
         stickyTfbiControllers.forEach { runCatching { it.dismiss() } }
-        hierarchicalTfbiControllers.forEach { runCatching { it.dismiss() } }
         flickLongPressControllers.forEach { runCatching { it.dismiss() } }
     }
 
     private fun cancelTrackedTouchState() {
         dismissControllerPopups()
         cancelPendingCursorSwipe()
+        aboveKeyFlickPopup.dismissAll()
         independentLastCoordinates.clear()
         independentTextPreviews.clear()
         cancelTextPreview()
@@ -3559,21 +3694,11 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         val eventTime = SystemClock.uptimeMillis()
         motionTargets.toList().forEach { (trackedPointerId, target) ->
-            var cancelEvent: MotionEvent? = null
+            cancelAssignedLongPress(target)
             try {
-                cancelEvent = MotionEvent.obtain(
-                    pointerDownTime[trackedPointerId] ?: eventTime,
-                    eventTime,
-                    MotionEvent.ACTION_CANCEL,
-                    target.view.width / 2f,
-                    target.view.height / 2f,
-                    0
-                )
-                target.view.dispatchTouchEvent(cancelEvent)
+                cancelPointerTarget(target, pointerDownTime[trackedPointerId] ?: eventTime, eventTime)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to dispatch ACTION_CANCEL while clearing touch state", e)
-            } finally {
-                cancelEvent?.recycle()
             }
 
             try {
@@ -3586,9 +3711,69 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
 
+        clearMotionTargets()
+        restorePersistentKeyHighlights()
+    }
+
+    private fun clearMotionTargets() {
+        motionTargets.values.forEach(::cancelAssignedLongPress)
         motionTargets.clear()
         pointerDownTime.clear()
-        restorePersistentKeyHighlights()
+    }
+
+    private fun cancelPointerTarget(
+        target: MotionTarget,
+        downTime: Long,
+        eventTime: Long = SystemClock.uptimeMillis(),
+    ) {
+        val event = MotionEvent.obtain(
+            downTime, eventTime, MotionEvent.ACTION_CANCEL,
+            target.view.width / 2f, target.view.height / 2f, 0
+        )
+        try {
+            target.view.dispatchTouchEvent(event)
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private fun scheduleAssignedLongPress(
+        pointerId: Int,
+        target: MotionTarget,
+        displayX: Float,
+        displayY: Float,
+        downTime: Long,
+    ) {
+        if (layoutOrigin != KeyboardLayoutOrigin.CUSTOM) return
+        val keyData = keyInfos.firstOrNull { it.view === target.view }?.keyData ?: return
+        val action = keyData.effectiveLongPressAction ?: return
+        val config = gestureSessionConfigSource.snapshot()
+        val task = Runnable {
+            target.pendingLongPress = null
+            if (motionTargets[pointerId] !== target || target.view.parent !== this ||
+                !target.view.isShown || !target.view.isEnabled
+            ) {
+                return@Runnable
+            }
+
+            motionTargets.remove(pointerId)
+            pointerDownTime.remove(pointerId)
+            independentLastCoordinates.remove(pointerId)
+            cancelPointerTarget(target, downTime)
+            target.view.isPressed = false
+            restorePersistentKeyHighlights()
+            independentTextPreviews.remove(keyData)
+            dispatchNonTapAction(action, isFlick = false)
+            restoreIndependentTextPreview()
+        }
+        target.pendingLongPress = PendingLongPress(displayX, displayY, config, task)
+        // Schedule before forwarding DOWN so this hold wins over the key controller's hold.
+        longPressHandler.postDelayed(task, config.longPressTimeoutMillis)
+    }
+
+    private fun cancelAssignedLongPress(target: MotionTarget) {
+        target.pendingLongPress?.let { longPressHandler.removeCallbacks(it.task) }
+        target.pendingLongPress = null
     }
 
     private fun View.displayScale(): Pair<Float, Float> {
@@ -3642,13 +3827,17 @@ class FlickKeyboardView @JvmOverloads constructor(
         val x = (displayX - location[0]) / sx
         val y = (displayY - location[1]) / sy
         if (x < 0f || x >= width || y < 0f || y >= height) return null
-        val views = keyInfos.map { it.view }.filter { it.visibility == View.VISIBLE && it.isEnabled && it.width > 0 && it.height > 0 }
+        val views = keyInfos.filter {
+            it.view.visibility == View.VISIBLE && it.view.width > 0 && it.view.height > 0 &&
+                (it.view.isEnabled || isUnsupported(it.keyData))
+        }.map { it.view }
         val hit = views.firstOrNull { KeyboardViewGeometry.containsParentPoint(it, x, y) }
         val selected = hit ?: if (keyHitTestMode == KeyHitTestMode.NEAREST_KEY) views.minByOrNull { key ->
             val (cx, cy) = KeyboardViewGeometry.centerInParent(key)
             (x - cx) * (x - cx) + (y - cy) * (y - cy)
         } else null
         selected ?: return null
+        if (!selected.isEnabled) return null
         val inverse = Matrix()
         if (!selected.matrix.invert(inverse)) return null
         val local = KeyboardViewGeometry.parentToLocal(selected, x, y) ?: return null
@@ -3686,7 +3875,9 @@ class FlickKeyboardView @JvmOverloads constructor(
         var isWithinKeyCell = false
         for (info in keyInfos) {
             val key = info.view
-            if (key.visibility != View.VISIBLE || !key.isEnabled || key.width <= 0 || key.height <= 0) {
+            if (key.visibility != View.VISIBLE || key.width <= 0 || key.height <= 0 ||
+                (!key.isEnabled && !isUnsupported(info.keyData))
+            ) {
                 continue
             }
             key.getLocationOnScreen(location)
@@ -3707,7 +3898,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             val screenHeight = key.height * sy
             if (displayX >= left && displayX < left + screenWidth &&
                 displayY >= top && displayY < top + screenHeight
-            ) return MotionTarget(key, left, top, displayScaleX = sx, displayScaleY = sy)
+            ) return if (key.isEnabled) MotionTarget(key, left, top, displayScaleX = sx, displayScaleY = sy) else null
 
             val dx = displayX - (left + screenWidth / 2f)
             val dy = displayY - (top + screenHeight / 2f)
@@ -3728,7 +3919,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
         if (requireKeyCell && !isWithinKeyCell) return null
-        return nearest
+        return nearest?.takeIf { it.view.isEnabled }
     }
 
     private fun MotionEvent.displayX(pointerIndex: Int): Float {
@@ -3757,6 +3948,24 @@ class FlickKeyboardView @JvmOverloads constructor(
     ) {
         val displayX = source.displayX(pointerIndex)
         val displayY = source.displayY(pointerIndex)
+        when (action) {
+            MotionEvent.ACTION_DOWN ->
+                scheduleAssignedLongPress(source.getPointerId(pointerIndex), target, displayX, displayY, downTime)
+            MotionEvent.ACTION_MOVE -> target.pendingLongPress?.let { press ->
+                val offsetX = displayX - source.getX(pointerIndex)
+                val offsetY = displayY - source.getY(pointerIndex)
+                if (press.movedTo(displayX, displayY) || (0 until source.historySize).any { sample ->
+                        press.movedTo(
+                            source.getHistoricalX(pointerIndex, sample) + offsetX,
+                            source.getHistoricalY(pointerIndex, sample) + offsetY
+                        )
+                    }
+                ) {
+                    cancelAssignedLongPress(target)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> cancelAssignedLongPress(target)
+        }
         val childEvent = MotionEvent.obtain(
             downTime,
             eventTime,
@@ -3804,6 +4013,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if(keySelection!=null) return handleSelectionTouch(event)
         return try {
             handleKeyboardTouchEvent(event)
         } finally {
@@ -3885,8 +4095,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     crossFlickControllers.forEach { it.dismissAllPopups() }
                     clearSpaceKeyPressedState()
 
-                    motionTargets.clear()
-                    pointerDownTime.clear()
+                    clearMotionTargets()
 
                     return true
                 }
@@ -3989,8 +4198,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         when (action) {
             MotionEvent.ACTION_DOWN -> {
-                motionTargets.clear()
-                pointerDownTime.clear()
+                clearMotionTargets()
 
                 pointerDownTime[pointerId] = event.downTime
                 val targetView = findTargetView(
@@ -4112,8 +4320,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
                 }
 
-                motionTargets.clear()
-                pointerDownTime.clear()
+                clearMotionTargets()
 
                 val newPointerId = event.getPointerId(pointerIndex)
 
@@ -4230,8 +4437,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     listener?.onLongPressActionCanceled(KeyAction.Cancel)
                 }
 
-                motionTargets.clear()
-                pointerDownTime.clear()
+                clearMotionTargets()
                 return true
             }
         }
@@ -4274,7 +4480,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 setCursorMode(false)
                 crossFlickControllers.forEach { it.dismissAllPopups() }
                 clearSpaceKeyPressedState()
-                motionTargets.clear(); pointerDownTime.clear()
+                clearMotionTargets()
                 independentLastCoordinates.clear(); independentTextPreviews.clear()
             }
         }
@@ -4392,7 +4598,9 @@ class FlickKeyboardView @JvmOverloads constructor(
                     val pointerIndex = event.findPointerIndex(id)
                     if (pointerIndex >= 0 && motionTargets[id] === target) {
                         val coordinates = event.displayX(pointerIndex) to event.displayY(pointerIndex)
-                        if (independentLastCoordinates.put(id, coordinates) != coordinates) {
+                        if (independentLastCoordinates.put(id, coordinates) != coordinates ||
+                            (event.historySize > 0 && target.pendingLongPress != null)
+                        ) {
                             dispatchPointerEvent(event, pointerIndex, target, MotionEvent.ACTION_MOVE,
                                 pointerDownTime[id] ?: event.downTime)
                         }

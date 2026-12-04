@@ -61,6 +61,9 @@ import com.kazumaproject.markdownhelperkeyboard.database.AppDatabase.Companion.M
 import com.kazumaproject.markdownhelperkeyboard.database.AppDatabase.Companion.MIGRATION_44_45
 import com.kazumaproject.markdownhelperkeyboard.database.AppDatabase.Companion.MIGRATION_45_46
 import com.kazumaproject.markdownhelperkeyboard.database.AppDatabase.Companion.MIGRATION_47_48
+import com.kazumaproject.markdownhelperkeyboard.database.AppDatabase.Companion.MIGRATION_50_51
+import com.kazumaproject.markdownhelperkeyboard.database.AppDatabase.Companion.MIGRATION_51_52
+import com.kazumaproject.markdownhelperkeyboard.database.AppDatabase.Companion.MIGRATION_49_50
 import com.kazumaproject.markdownhelperkeyboard.database.AppDatabase.Companion.MIGRATION_48_49
 import com.kazumaproject.markdownhelperkeyboard.database.AppDatabase.Companion.MIGRATION_46_47
 import com.kazumaproject.markdownhelperkeyboard.database.AppDatabase.Companion.MIGRATION_2_3
@@ -168,6 +171,9 @@ object AppModule {
             MIGRATION_46_47,
             MIGRATION_47_48,
             MIGRATION_48_49,
+            MIGRATION_49_50,
+            MIGRATION_50_51,
+            MIGRATION_51_52,
         )
         .build()
 
@@ -280,9 +286,6 @@ object AppModule {
             }
             com.kazumaproject.custom_keyboard.layout.KeyboardDefaultLayouts.deleteKeySwipeSelectionEnableProvider = {
                 preference.delete_key_swipe_selection_enable_preference
-            }
-            com.kazumaproject.custom_keyboard.layout.KeyboardDefaultLayouts.hierarchicalFlickTransitionVibrationProvider = {
-                (preference.vibration_preference ?: true) && preference.hierarchical_flick_transition_vibration_preference
             }
             com.kazumaproject.markdownhelperkeyboard.ime_service.SelectionDeleteGlobalBinder.bind(
                 inputConnectionProvider = { null },
