@@ -32,7 +32,7 @@ on:
       - 'fdroid/**'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: custom-release-${{ github.ref }}
@@ -44,14 +44,12 @@ jobs:
     timeout-minutes: 90
     env:
       ZENZ_MODEL_CACHE_DIR: ${{ github.workspace }}/.zenz-model-cache
-      # Pixel (arm64) only: skips armeabi-v7a/x86/x86_64 builds of the Zenz native library.
+      # Zenz native library only: build arm64-v8a only (skips armeabi-v7a/x86/x86_64). ai-runtime still ships arm64-v8a + x86_64.
       ZENZ_RELEASE_NATIVE_ABIS: arm64-v8a
       # Optional. The Zenz model repo is public; a token only avoids anonymous rate limits.
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    outputs:
+      version_name: ${{ steps.apk.outputs.version_name }}
 
     steps:
       - name: Checkout code
@@ -59,21 +57,25 @@ jobs:
         with:
           submodules: recursive
 
+      # Signing secrets are only ever exposed to the two steps below, and only for workflow_dispatch.
+      # pull_request runs (including same-repo PRs) never receive them.
       - name: Check signing secrets
         id: signing
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          HAS_KEYSTORE: ${{ github.event_name == 'workflow_dispatch' && secrets.KEYSTORE_BASE64 != '' }}
+          HAS_STORE_PW: ${{ github.event_name == 'workflow_dispatch' && secrets.KEYSTORE_PASSWORD != '' }}
+          HAS_ALIAS: ${{ github.event_name == 'workflow_dispatch' && secrets.KEY_ALIAS != '' }}
+          HAS_KEY_PW: ${{ github.event_name == 'workflow_dispatch' && secrets.KEY_PASSWORD != '' }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+          if [ "$IS_DISPATCH" != "true" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$HAS_KEYSTORE" = "true" ] && [ "$HAS_STORE_PW" = "true" ] && [ "$HAS_ALIAS" = "true" ] && [ "$HAS_KEY_PW" = "true" ]; then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
-            echo "available=false" >> "$GITHUB_OUTPUT"
-          fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "$KEYSTORE_BASE64$KEYSTORE_PASSWORD$KEY_ALIAS$KEY_PASSWORD" ] \
-             && { [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; }; then
-            echo "::error::Some signing secrets are missing. Required: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD (see docs/custom-release-setup.md)"
-            exit 1
-          fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Signing secrets are not configured; a manual run must produce a signed APK (see docs/custom-release-setup.md)"
+            echo "::error::Signing secrets are missing. A manual run must produce a signed APK. Required: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD (see docs/custom-release-setup.md)"
             exit 1
           fi
 
@@ -110,15 +112,45 @@ jobs:
 
       - name: Configure release signing
         if: steps.signing.outputs.available == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          KEYSTORE_PATH="$RUNNER_TEMP/release-key.jks"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
-          {
-            echo "KEYSTORE_FILE=$KEYSTORE_PATH"
-            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-            echo "KEY_ALIAS=$KEY_ALIAS"
-            echo "KEY_PASSWORD=$KEY_PASSWORD"
-          } >> local.properties
+          python3 - <<'PY'
+          import base64, os
+
+          def esc(value):
+              # Escape for java.util.Properties.load (backslash, separators, whitespace, non-ASCII).
+              out = []
+              for i, ch in enumerate(value):
+                  if ch == '\\': out.append('\\\\')
+                  elif ch == '\n': out.append('\\n')
+                  elif ch == '\r': out.append('\\r')
+                  elif ch == '\t': out.append('\\t')
+                  elif ch == '\f': out.append('\\f')
+                  elif ch in '=:#!': out.append('\\' + ch)
+                  elif ch == ' ': out.append('\\ ')
+                  elif ord(ch) > 126 or ord(ch) < 32: out.append('\\u%04x' % ord(ch))
+                  else: out.append(ch)
+              return ''.join(out)
+
+          keystore_path = os.path.join(os.environ['RUNNER_TEMP'], 'release-key.jks')
+          with open(keystore_path, 'wb') as f:
+              f.write(base64.b64decode(os.environ['KEYSTORE_BASE64']))
+          os.chmod(keystore_path, 0o600)
+          entries = {
+              'KEYSTORE_FILE': keystore_path,
+              'KEYSTORE_PASSWORD': os.environ['KEYSTORE_PASSWORD'],
+              'KEY_ALIAS': os.environ['KEY_ALIAS'],
+              'KEY_PASSWORD': os.environ['KEY_PASSWORD'],
+          }
+          with open('local.properties', 'a', encoding='ascii') as f:
+              f.write('\n')
+              for key, value in entries.items():
+                  f.write('%s=%s\n' % (key, esc(value)))
+          PY
 
       - name: Build Full Standard release APK
         run: ./gradlew :app:assembleFullStandardRelease --stacktrace --no-daemon --max-workers=2
@@ -143,23 +175,36 @@ jobs:
           fi
 
       - name: Upload signed APK artifact
-        if: steps.signing.outputs.available == 'true' && github.event_name == 'workflow_dispatch'
+        if: steps.signing.outputs.available == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: sumire-full-${{ steps.apk.outputs.version_name }}-${{ github.sha }}
+          name: sumire-full-signed
           retention-days: 14
           if-no-files-found: error
           path: ${{ steps.apk.outputs.file }}
 
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'workflow_dispatch' && inputs.create_release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed APK
+        uses: actions/download-artifact@v4
+        with:
+          name: sumire-full-signed
+          path: dist
+
       - name: Publish GitHub Release
-        if: github.event_name == 'workflow_dispatch' && inputs.create_release
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
           PRERELEASE: ${{ inputs.prerelease }}
-          VERSION_NAME: ${{ steps.apk.outputs.version_name }}
-          APK_FILE: ${{ steps.apk.outputs.file }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
         run: |
+          APK_FILE=$(ls dist/*.apk)
           TAG="${INPUT_TAG:-custom-v${VERSION_NAME}-${GITHUB_RUN_NUMBER}}"
           case "$TAG" in v*) echo "::error::Tags starting with 'v' trigger the upstream release workflow; use another tag"; exit 1;; esac
           FLAGS=""
@@ -167,8 +212,8 @@ jobs:
           cat > release-notes.md <<NOTES
           Sumire (custom) Full edition ${VERSION_NAME}
 
-          - Package: com.kazumaproject.markdownhelperkeyboard (Full, arm64-v8a)
+          - Package: com.kazumaproject.markdownhelperkeyboard (Full edition)
           - Built from ${GITHUB_SHA}
           - Signed with the fixed release key; installs over previous releases from this repository.
           NOTES
-          gh release create "$TAG" "$APK_FILE" --target "$GITHUB_SHA" --title "Custom Full ${VERSION_NAME} (#${GITHUB_RUN_NUMBER})" --notes-file release-notes.md $FLAGS
+          gh release create "$TAG" "$APK_FILE" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Custom Full ${VERSION_NAME} (#${GITHUB_RUN_NUMBER})" --notes-file release-notes.md $FLAGS

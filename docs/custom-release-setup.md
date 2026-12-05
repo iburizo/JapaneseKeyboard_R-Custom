@@ -10,6 +10,10 @@
 | `pull_request` (base: `dev`) | Full 版 release のビルド検証のみ。Secrets 不要。署名なし APK は公開・保存しない |
 | `workflow_dispatch` | 署名付き APK をビルドし Artifact に保存。`create_release` が true なら GitHub Release を作成 |
 
+署名用 Secrets は `workflow_dispatch` の署名ステップにだけ渡され、`pull_request` 実行 (同一リポジトリの PR を含む) には一切展開されません。
+ワークフロー全体の権限は `contents: read` で、Release を作成する `release` ジョブ (手動実行かつ `create_release` 時のみ) だけが `contents: write` を持ちます。
+ビルドジョブは署名済み APK を Artifact として渡し、`release` ジョブはそれを添付するだけです。
+
 `workflow_dispatch` の入力:
 
 - `create_release` (既定 true): GitHub Release を作成して APK を添付
@@ -21,7 +25,7 @@
 Secrets が未設定の場合: PR では署名なしでビルド検証のみ行い成功します。
 手動実行 (`workflow_dispatch`) は署名必須のため、Secrets が不足していればエラーで止まります。
 
-成果物の APK 名: `sumire-full-<versionName>-custom.apk` (arm64-v8a 向け。Zenz ネイティブは arm64 のみビルド)。
+成果物の APK 名: `sumire-full-<versionName>-custom.apk`。ビルド時間短縮のため `zenz` のネイティブライブラリのみ `arm64-v8a` に限定しています (`ai-runtime` の abiFilters には `x86_64` も残るため、APK 自体は arm64 専用ではありません。Pixel 実機では arm64 が使われます)。
 パッケージ名は release ビルドの `com.kazumaproject.markdownhelperkeyboard`
 (debug ビルドの `….custom` とは別アプリなので共存できます)。
 
@@ -34,7 +38,7 @@ Secrets が未設定の場合: PR では署名なしでビルド検証のみ行�
 | `KEYSTORE_BASE64` | 必須 | keystore (.jks) を Base64 化した文字列 (改行なし) |
 | `KEYSTORE_PASSWORD` | 必須 | keystore のパスワード |
 | `KEY_ALIAS` | 必須 | 鍵のエイリアス |
-| `KEY_PASSWORD` | 必須 | 鍵のパスワード |
+| `KEY_PASSWORD` | 必須 | 鍵のパスワード (PKCS12 の場合は `KEYSTORE_PASSWORD` と同じ値) |
 | `HF_TOKEN` | 任意 | Hugging Face トークン。Zenz モデル (公開リポジトリ) の匿名ダウンロード制限を避けたい場合のみ |
 
 ## 3. keystore の用意
@@ -62,6 +66,7 @@ rm keystore.b64
 keytool -genkeypair -v -keystore sumire-custom-release.jks -storetype PKCS12 \
   -alias sumire-custom -keyalg RSA -keysize 4096 -validity 36500
 # 以降は 3-A と同じ手順で登録 (KEY_ALIAS は sumire-custom)
+# PKCS12 では鍵パスワードを個別に持てないため、KEY_PASSWORD には KEYSTORE_PASSWORD と同じ値を設定すること
 ```
 
 **keystore はパスワードと一緒に必ずバックアップしてください。** 署名鍵を失うと、
