@@ -1,6 +1,7 @@
 name: Custom Full Release
 
-# Builds the Full edition (Zenz + AI runtime) as a release APK.
+# Builds the Full edition (Zenz + AI runtime) as a signed `customRelease` APK
+# (package com.kazumaproject.markdownhelperkeyboard.custom, so it coexists with the upstream app).
 #  - pull_request to dev : build verification only. No secrets needed; the APK is unsigned and not uploaded.
 #  - workflow_dispatch   : builds, signs with the fixed keystore from GitHub Secrets, uploads the APK as an
 #                          artifact and (optionally) publishes it as a GitHub Release for Obtainium.
@@ -152,14 +153,14 @@ jobs:
                   f.write('%s=%s\n' % (key, esc(value)))
           PY
 
-      - name: Build Full Standard release APK
-        run: ./gradlew :app:assembleFullStandardRelease --stacktrace --no-daemon --max-workers=2
+      - name: Build Full Standard customRelease APK
+        run: ./gradlew :app:assembleFullStandardCustomRelease --stacktrace --no-daemon --max-workers=2
 
       - name: Collect APK and show info
         id: apk
         run: |
           VERSION_NAME=$(grep -m1 -E '^\s*versionName ' app/build.gradle | sed -E 's/.*"([^"]+)".*/\1/')
-          SRC=$(ls app/build/outputs/apk/fullStandard/release/*.apk | head -n1)
+          SRC=$(ls app/build/outputs/apk/fullStandard/customRelease/*.apk | head -n1)
           if [ "${{ steps.signing.outputs.available }}" = "true" ]; then SUFFIX=""; else SUFFIX="-unsigned"; fi
           OUT="sumire-full-${VERSION_NAME}-custom${SUFFIX}.apk"
           mkdir -p dist && cp "$SRC" "dist/$OUT"
@@ -212,7 +213,7 @@ jobs:
           cat > release-notes.md <<NOTES
           Sumire (custom) Full edition ${VERSION_NAME}
 
-          - Package: com.kazumaproject.markdownhelperkeyboard (Full edition)
+          - Package: com.kazumaproject.markdownhelperkeyboard.custom (Full edition, app name "Sumire (CUSTOM)")
           - Built from ${GITHUB_SHA}
           - Signed with the fixed release key; installs over previous releases from this repository.
           NOTES

@@ -26,8 +26,12 @@ Secrets が未設定の場合: PR では署名なしでビルド検証のみ行�
 手動実行 (`workflow_dispatch`) は署名必須のため、Secrets が不足していればエラーで止まります。
 
 成果物の APK 名: `sumire-full-<versionName>-custom.apk`。ビルド時間短縮のため `zenz` のネイティブライブラリのみ `arm64-v8a` に限定しています (`ai-runtime` の abiFilters には `x86_64` も残るため、APK 自体は arm64 専用ではありません。Pixel 実機では arm64 が使われます)。
-パッケージ名は release ビルドの `com.kazumaproject.markdownhelperkeyboard`
-(debug ビルドの `….custom` とは別アプリなので共存できます)。
+ビルドは `app/build.gradle` の fork 専用 buildType `customRelease` (`:app:assembleFullStandardCustomRelease`) で行い、
+出力は `app/build/outputs/apk/fullStandard/customRelease/` です。`release` / `releaseUnsigned` (本家の F-Droid 再現ビルド等) には影響しません。
+
+- パッケージ名: `com.kazumaproject.markdownhelperkeyboard.custom` (versionName に `-custom` が付く)
+- アプリ名: 「Sumire (CUSTOM)」/「スミレ (CUSTOM)」 (本家の「スミレ」と区別できる)
+- 本家 (`com.kazumaproject.markdownhelperkeyboard`) とは別アプリなので共存できます。
 
 ## 2. 必要な Secrets
 
@@ -93,8 +97,8 @@ Android 側の更新判定は `versionCode` ( `app/build.gradle` ) です。更�
 
 ## 6. 注意点
 
-- 初回インストール時、同じパッケージ名 (`com.kazumaproject.markdownhelperkeyboard`) で別の鍵で署名された
-  アプリ (本家 Play 版など) が入っている場合は、先にアンインストールが必要です。
-- 既存の debug ビルド (`….custom`) は別パッケージなので影響しません。必要なら手動で削除してください。
+- **debug ビルド (`….custom`) と同じパッケージ名**です。ローカルで入れた debug 版が端末にある場合は、署名が違うため
+  上書きできません。先にアンインストール (データ消失) してください。以後は固定鍵の署名なので上書き更新できます。
+- 本家 Play 版・F-Droid 版 (`com.kazumaproject.markdownhelperkeyboard`) とは共存できます (設定・データは別)。
 - 以前の `debug-apk.yml` (Lite の debug APK) はこのワークフローに置き換えて削除しました。
 - 本家由来の `android.yml` (F-Droid 再現ビルド等) は変更していません。
