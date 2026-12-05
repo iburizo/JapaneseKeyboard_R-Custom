@@ -1,0 +1,220 @@
+name: Custom Full Release
+
+# Builds the Full edition (Zenz + AI runtime) as a signed `customRelease` APK
+# (package com.kazumaproject.markdownhelperkeyboard.custom, so it coexists with the upstream app).
+#  - pull_request to dev : build verification only. No secrets needed; the APK is unsigned and not uploaded.
+#  - workflow_dispatch   : builds, signs with the fixed keystore from GitHub Secrets, uploads the APK as an
+#                          artifact and (optionally) publishes it as a GitHub Release for Obtainium.
+# Setup instructions: docs/custom-release-setup.md
+#
+# NOTE: release tags are named `custom-v<versionName>-<run number>` on purpose. Tags starting with `v`
+# would trigger the upstream "Android Release CI" (android.yml) publish pipeline.
+on:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish a GitHub Release with the signed APK'
+        type: boolean
+        default: true
+      prerelease:
+        description: 'Mark the GitHub Release as a pre-release (Obtainium ignores pre-releases by default)'
+        type: boolean
+        default: false
+      tag:
+        description: 'Release tag (empty = custom-v<versionName>-<run number>)'
+        type: string
+        default: ''
+  pull_request:
+    branches: [dev]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'fastlane/**'
+      - 'fdroid/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custom-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ZENZ_MODEL_CACHE_DIR: ${{ github.workspace }}/.zenz-model-cache
+      # Zenz native library only: build arm64-v8a only (skips armeabi-v7a/x86/x86_64). ai-runtime still ships arm64-v8a + x86_64.
+      ZENZ_RELEASE_NATIVE_ABIS: arm64-v8a
+      # Optional. The Zenz model repo is public; a token only avoids anonymous rate limits.
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+    outputs:
+      version_name: ${{ steps.apk.outputs.version_name }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      # Signing secrets are only ever exposed to the two steps below, and only for workflow_dispatch.
+      # pull_request runs (including same-repo PRs) never receive them.
+      - name: Check signing secrets
+        id: signing
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          HAS_KEYSTORE: ${{ github.event_name == 'workflow_dispatch' && secrets.KEYSTORE_BASE64 != '' }}
+          HAS_STORE_PW: ${{ github.event_name == 'workflow_dispatch' && secrets.KEYSTORE_PASSWORD != '' }}
+          HAS_ALIAS: ${{ github.event_name == 'workflow_dispatch' && secrets.KEY_ALIAS != '' }}
+          HAS_KEY_PW: ${{ github.event_name == 'workflow_dispatch' && secrets.KEY_PASSWORD != '' }}
+        run: |
+          if [ "$IS_DISPATCH" != "true" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$HAS_KEYSTORE" = "true" ] && [ "$HAS_STORE_PW" = "true" ] && [ "$HAS_ALIAS" = "true" ] && [ "$HAS_KEY_PW" = "true" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Signing secrets are missing. A manual run must produce a signed APK. Required: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD (see docs/custom-release-setup.md)"
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android API 37, build tools, NDK and CMake
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+
+      - name: Install zstd
+        run: command -v zstd || sudo apt-get install -y zstd
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-custom-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-custom-gradle-
+
+      - name: Cache Zenz model
+        uses: actions/cache@v4
+        with:
+          path: .zenz-model-cache
+          key: ${{ runner.os }}-zenz-model-v2-4f5423f0fad41a73b1242eb96fe5c12ae4fdca83-Q5_K_M-ggml-model-Q5_K_M.gguf
+
+      - name: Configure release signing
+        if: steps.signing.outputs.available == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+
+          def esc(value):
+              # Escape for java.util.Properties.load (backslash, separators, whitespace, non-ASCII).
+              out = []
+              for i, ch in enumerate(value):
+                  if ch == '\\': out.append('\\\\')
+                  elif ch == '\n': out.append('\\n')
+                  elif ch == '\r': out.append('\\r')
+                  elif ch == '\t': out.append('\\t')
+                  elif ch == '\f': out.append('\\f')
+                  elif ch in '=:#!': out.append('\\' + ch)
+                  elif ch == ' ': out.append('\\ ')
+                  elif ord(ch) > 126 or ord(ch) < 32: out.append('\\u%04x' % ord(ch))
+                  else: out.append(ch)
+              return ''.join(out)
+
+          keystore_path = os.path.join(os.environ['RUNNER_TEMP'], 'release-key.jks')
+          with open(keystore_path, 'wb') as f:
+              f.write(base64.b64decode(os.environ['KEYSTORE_BASE64']))
+          os.chmod(keystore_path, 0o600)
+          entries = {
+              'KEYSTORE_FILE': keystore_path,
+              'KEYSTORE_PASSWORD': os.environ['KEYSTORE_PASSWORD'],
+              'KEY_ALIAS': os.environ['KEY_ALIAS'],
+              'KEY_PASSWORD': os.environ['KEY_PASSWORD'],
+          }
+          with open('local.properties', 'a', encoding='ascii') as f:
+              f.write('\n')
+              for key, value in entries.items():
+                  f.write('%s=%s\n' % (key, esc(value)))
+          PY
+
+      - name: Build Full Standard customRelease APK
+        run: ./gradlew :app:assembleFullStandardCustomRelease --stacktrace --no-daemon --max-workers=2
+
+      - name: Collect APK and show info
+        id: apk
+        run: |
+          VERSION_NAME=$(grep -m1 -E '^\s*versionName ' app/build.gradle | sed -E 's/.*"([^"]+)".*/\1/')
+          SRC=$(ls app/build/outputs/apk/fullStandard/customRelease/*.apk | head -n1)
+          if [ "${{ steps.signing.outputs.available }}" = "true" ]; then SUFFIX=""; else SUFFIX="-unsigned"; fi
+          OUT="sumire-full-${VERSION_NAME}-custom${SUFFIX}.apk"
+          mkdir -p dist && cp "$SRC" "dist/$OUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "file=dist/$OUT" >> "$GITHUB_OUTPUT"
+          ls -l "dist/$OUT"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/aapt2" dump badging "dist/$OUT" | grep -E "^package:"
+          if [ "${{ steps.signing.outputs.available }}" = "true" ]; then
+            "$BT/apksigner" verify --print-certs "dist/$OUT" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          else
+            echo "Unsigned build (no signing secrets): verification only."
+          fi
+
+      - name: Upload signed APK artifact
+        if: steps.signing.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sumire-full-signed
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ steps.apk.outputs.file }}
+
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'workflow_dispatch' && inputs.create_release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed APK
+        uses: actions/download-artifact@v4
+        with:
+          name: sumire-full-signed
+          path: dist
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+        run: |
+          APK_FILE=$(ls dist/*.apk)
+          TAG="${INPUT_TAG:-custom-v${VERSION_NAME}-${GITHUB_RUN_NUMBER}}"
+          case "$TAG" in v*) echo "::error::Tags starting with 'v' trigger the upstream release workflow; use another tag"; exit 1;; esac
+          FLAGS=""
+          if [ "$PRERELEASE" = "true" ]; then FLAGS="--prerelease"; fi
+          cat > release-notes.md <<NOTES
+          Sumire (custom) Full edition ${VERSION_NAME}
+
+          - Package: com.kazumaproject.markdownhelperkeyboard.custom (Full edition, app name "Sumire (CUSTOM)")
+          - Built from ${GITHUB_SHA}
+          - Signed with the fixed release key; installs over previous releases from this repository.
+          NOTES
+          gh release create "$TAG" "$APK_FILE" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Custom Full ${VERSION_NAME} (#${GITHUB_RUN_NUMBER})" --notes-file release-notes.md $FLAGS

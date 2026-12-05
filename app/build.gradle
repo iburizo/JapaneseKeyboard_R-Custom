@@ -134,6 +134,17 @@ android {
             signingConfig null
             matchingFallbacks = ['release']
         }
+        // Fork-only: signed release distributed through GitHub Releases (see docs/custom-release-setup.md).
+        // Uses the same ".custom" application id as debug so it can coexist with the upstream app.
+        // Does not alter the upstream "release" / "releaseUnsigned" build types.
+        customRelease {
+            initWith release
+            applicationIdSuffix ".custom"
+            versionNameSuffix "-custom"
+            def customSigning = signingConfigs.findByName("release")
+            signingConfig customSigning?.storeFile ? customSigning : null
+            matchingFallbacks = ['release']
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -388,7 +399,7 @@ def buildZstdAndroidLibraries = tasks.register('buildZstdAndroidLibraries', Buil
 
 androidComponents {
     onVariants(selector().withFlavor("channel", "standard")) { variant ->
-        if (variant.buildType in ['release', 'releaseUnsigned']) {
+        if (variant.buildType in ['release', 'releaseUnsigned', 'customRelease']) {
             // Project JNI sources take precedence over the upstream AAR's pre-stripped copies.
             // Keep the AAR for the matching Java bindings and let AGP strip the rebuilt libraries.
             variant.sources.jniLibs.addGeneratedSourceDirectory(buildZstdAndroidLibraries) { it.jniLibraries }
@@ -399,7 +410,7 @@ androidComponents {
         // LiteRT-LM scans a filesystem directory for the Tensor dispatch library.
         variant.packaging.jniLibs.useLegacyPackaging.set(true)
         variant.packaging.jniLibs.useLegacyPackagingFromBundle.set(true)
-        if (variant.buildType in ['release', 'releaseUnsigned']) {
+        if (variant.buildType in ['release', 'releaseUnsigned', 'customRelease']) {
             // These vendor libraries ship without a symbol table. Running strip on them
             // changes their size by a few bytes and makes AGP include duplicate .sym files.
             variant.packaging.jniLibs.keepDebugSymbols.addAll([
@@ -410,7 +421,7 @@ androidComponents {
         }
     }
     onVariants(selector().all()) { variant ->
-        if (variant.buildType in ['release', 'releaseUnsigned']) {
+        if (variant.buildType in ['release', 'releaseUnsigned', 'customRelease']) {
             def licenses = tasks.register("generate${variant.name.capitalize()}DictionaryLicenses", GenerateDictionaryLicenseAssets) {
                 repositoryDirectory.set(dictionaryRepository)
                 licenseInputs.from(rootProject.fileTree('tools/classified-dictionaries') {
